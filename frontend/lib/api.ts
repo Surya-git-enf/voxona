@@ -1,0 +1,99 @@
+import type {
+  BlindPairResponse,
+  DashboardResponse,
+  LanguageInfo,
+  SubmitPayload,
+  SubmitResponse,
+  VoiceInfo,
+  WalletResponse,
+} from "./types";
+
+export const API_BASE = (
+  process.env.NEXT_PUBLIC_API_URL || "https://voxona.onrender.com"
+).replace(/\/$/, "");
+
+async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  const res = await fetch(`${API_BASE}${path}`, {
+    ...init,
+    headers: {
+      ...(init?.body ? { "Content-Type": "application/json" } : {}),
+      ...(init?.headers || {}),
+    },
+    cache: "no-store",
+  });
+  if (!res.ok) {
+    let message = `Request failed (${res.status})`;
+    try {
+      const body = await res.json();
+      if (body?.detail) {
+        message = typeof body.detail === "string" ? body.detail : JSON.stringify(body.detail);
+      }
+    } catch {
+      // keep fallback message
+    }
+    throw new Error(message);
+  }
+  return (await res.json()) as T;
+}
+
+export function fetchLanguages(): Promise<LanguageInfo[]> {
+  return request<LanguageInfo[]>("/api/languages");
+}
+
+export function fetchVoices(language: string): Promise<VoiceInfo[]> {
+  return request<VoiceInfo[]>(`/api/voices?language=${encodeURIComponent(language)}`);
+}
+
+export function saveProfile(payload: {
+  tester_id: string;
+  display_name: string;
+  experience_level: string;
+  consent_accepted: boolean;
+}): Promise<{ ok: boolean }> {
+  return request<{ ok: boolean }>("/api/profile", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export function fetchNextBenchmark(
+  testerId: string,
+  language: string,
+  voice: string
+): Promise<BlindPairResponse> {
+  const qs = new URLSearchParams({ tester_id: testerId, language, voice });
+  return request<BlindPairResponse>(`/api/next?${qs.toString()}`);
+}
+
+export function generateCustomPair(payload: {
+  tester_id: string;
+  language: string;
+  voice: string;
+  text: string;
+}): Promise<BlindPairResponse> {
+  return request<BlindPairResponse>("/api/generate", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export function submitEvaluation(payload: SubmitPayload): Promise<SubmitResponse> {
+  return request<SubmitResponse>("/api/submit", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export function fetchWallet(testerId: string): Promise<WalletResponse> {
+  return request<WalletResponse>(`/api/wallet?tester_id=${encodeURIComponent(testerId)}`);
+}
+
+export function fetchDashboard(): Promise<DashboardResponse> {
+  return request<DashboardResponse>("/api/dashboard");
+}
+
+export function resolveDownloadUrl(relativePath: string | null): string | null {
+  if (!relativePath) return null;
+  if (relativePath.startsWith("http")) return relativePath;
+  return `${API_BASE}${relativePath}`;
+}

@@ -99,9 +99,25 @@ Once Sarvam enables `bulbul:v4-pro` on your account:
 - `GET /api/dashboard` — Public anonymized stats, failure tags, and up to 3 `MODEL_A` losses (no `tester_id` or `note`)
 - `GET /api/export` — Full CSV export (`X-Admin-Key` required)
 
-## Render Deploy
+## Render Deploy (Backend)
 
 - **Root Directory:** `backend`
 - **Build Command:** `pip install -r requirements.txt`
 - **Start Command:** `uvicorn app.main:app --host 0.0.0.0 --port $PORT`
-- **Env Vars:** Set the values from `backend/.env.example` (`SARVAM_API_KEY` is only needed if you want live `POST /api/generate`).
+- **Env Vars:** Set the values from `backend/.env.example` (`ALLOWED_ORIGINS` must include your Vercel URL, comma-separated with no trailing slash).
+
+## Frontend & Vercel Deploy
+
+```bash
+cd frontend
+cp .env.example .env.local   # NEXT_PUBLIC_API_URL=https://voxona.onrender.com
+npm install
+npm run dev
+```
+
+On **Vercel**:
+- **Root Directory:** `frontend`
+- **Framework Preset:** Next.js
+- **Env Var:** `NEXT_PUBLIC_API_URL` = `https://voxona.onrender.com`
+- After Vercel gives you a URL, add it to Render's `ALLOWED_ORIGINS` (e.g. `http://localhost:3000,https://your-app.vercel.app`) and redeploy Render.
+

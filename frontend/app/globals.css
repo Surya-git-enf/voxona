@@ -1,0 +1,59 @@
+@import "tailwindcss";
+
+:root {
+  --bg: #faf8f4;
+  --surface: #ffffff;
+  --surface-muted: #f2efe8;
+  --border: #e4ded3;
+  --border-strong: #cfc7b8;
+  --ink: #181715;
+  --ink-muted: #59554d;
+  --ink-soft: #857f73;
+  --accent: #c2410c;
+  --accent-hover: #9a3412;
+  --accent-soft: #fff0e9;
+  --sage: #1f6e54;
+  --sage-soft: #ebf5f1;
+  --amber: #9a6700;
+  --amber-soft: #fef6e4;
+}
+
+@theme inline {
+  --color-background: var(--bg);
+  --color-foreground: var(--ink);
+  --font-sans: var(--font-geist-sans), system-ui, sans-serif;
+  --font-mono: var(--font-geist-mono), ui-monospace, monospace;
+  --font-serif: var(--font-newsreader), Georgia, serif;
+}
+
+html {
+  background-color: var(--bg);
+  color: var(--ink);
+}
+
+body {
+  background-color: var(--bg);
+  color: var(--ink);
+  font-family: var(--font-geist-sans), system-ui, -apple-system, sans-serif;
+  -webkit-tap-highlight-color: transparent;
+}
+
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+@keyframes fadeIn {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.animate-fade-in {
+  animation: fadeIn 260ms ease-out both;
+}
