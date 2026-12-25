@@ -1,0 +1,5 @@
+[
+  {"id": "ritu-hi", "name": "Ritu", "language": "hi", "bulbul:v4-flash": "ritu_hi_customer", "bulbul:v3": "ritu"},
+  {"id": "simran-hi", "name": "Simran", "language": "hi", "bulbul:v4-flash": "simran_hi_conversation", "bulbul:v3": "simran"},
+  {"id": "kavitha-te", "name": "Kavitha", "language": "te", "bulbul:v4-flash": "kavitha_te_conversation", "bulbul:v3": "kavitha"}
+]

@@ -1,0 +1,14 @@
+[
+{"id":"hi1","language":"hi","category":"names","text":"श्रीनिवासन और ऋत्विक कल ज्ञानेश्वरी से मिलेंगे।"},
+{"id":"hi2","language":"hi","category":"numbers","text":"15 अगस्त 1947 को, और आज इसका टिकट ₹1,250 का है।"},
+{"id":"hi3","language":"hi","category":"emotion","text":"जल्दी करो, ट्रेन छूटने वाली है!"},
+{"id":"hi4","language":"hi","category":"code-mixed","text":"मेरी meeting cancel हो गई, so I am free now."},
+{"id":"hi5","language":"hi","category":"long-form","text":"जब बारिश रुकी, तो हम सब छत पर गए, ठंडी हवा में चाय पी, पुरानी बातें याद कीं, और देर रात तक हँसते रहे।"},
+{"id":"hi6","language":"hi","category":"everyday","text":"नमस्ते, क्या आप मुझे स्टेशन का रास्ता बता सकते हैं?"},
+{"id":"te1","language":"te","category":"names","text":"శ్రీనివాస్, జ్ఞానేశ్వరి రేపు విజయవాడ వెళ్తారు."},
+{"id":"te2","language":"te","category":"numbers","text":"2026 డిసెంబర్ 25న టికెట్ ధర ₹1,250."},
+{"id":"te3","language":"te","category":"emotion","text":"బాధపడకు, అంతా సర్దుకుంటుంది."},
+{"id":"te4","language":"te","category":"code-mixed","text":"నా meeting cancel అయింది, so ఇప్పుడు free గా ఉన్నాను."},
+{"id":"te5","language":"te","category":"long-form","text":"వర్షం ఆగిన తర్వాత మేమందరం మేడ మీదకు వెళ్ళి, చల్లని గాలిలో టీ తాగుతూ, పాత విషయాలు గుర్తు చేసుకుంటూ, రాత్రి వరకు నవ్వుకున్నాం."},
+{"id":"te6","language":"te","category":"everyday","text":"నమస్కారం, స్టేషన్‌కి దారి చెప్పగలరా?"}
+]
