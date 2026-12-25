@@ -1,5 +1,6 @@
 fastapi
 uvicorn[standard]
 supabase
-sarvamai
+sarvamai>=0.1.53
 python-dotenv
+httpx
