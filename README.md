@@ -1,12 +1,12 @@
 # Voxora
 
-Blind A/B listening lab & downloadable voice studio for **Sarvam Bulbul** text-to-speech (`Hindi` and `Telugu`).
+Blind A/B listening lab & downloadable voice studio for **Sarvam Bulbul** text-to-speech across **all 11 supported languages** (`Hindi`, `Telugu`, `Tamil`, `Kannada`, `Malayalam`, `Bengali`, `Gujarati`, `Marathi`, `Punjabi`, `Odia`, `English (India)`).
 
 Built for the **Sarvam AI Year-End Hackathon (Beta Testers Track)** — comparing **`bulbul:v4-pro` vs `bulbul:v4-flash`** (and `bulbul:v4-flash` vs `bulbul:v3` until early access is enabled on your account).
 
 ## How It Works
 
-1. **Generate or pick a prompt:** Users enter their own Hindi/Telugu text (capped to protect credits) *or* evaluate pre-generated benchmark prompts (24 prompts across `names`, `numbers`, `emotion`, `code-mixed`, `long-form`, `everyday`).
+1. **Generate or pick a prompt:** Users enter their own text in any of the 11 languages (capped to protect credits) *or* evaluate pre-generated benchmark prompts (42 prompts across all 11 languages).
 2. **Blind A/B listen:** Both models synthesize the same voice persona behind random UUID `.wav` URLs. **No model names are shown before submit.**
 3. **Evaluate:** Users rate both clips (1–5) on **quality**, **language**, **slang**, **pronunciation**, **emotion**, **pacing**, and **overall**, choose a winner (`A` / `B` / `No preference`), and tag failures.
 4. **Unlock free download & credits:** Submitting reveals which model generated A vs B, unlocks `.wav` download (`GET /api/download/{id}/{side}` returns `403` until submitted), and records wallet credits (50% value flywheel model — illustrative, no cash payments in MVP).
@@ -44,13 +44,14 @@ cp .env.example .env   # fill in your keys (never commit .env)
 pip install -r requirements.txt
 ```
 
-### 3. Pre-generate benchmark clips (72 clips: 24 prompts)
+### 3. Optional: Pre-generate benchmark clips
 ```bash
 cd backend
-python -m scripts.generate
+python -m scripts.generate --one-voice       # 1 voice per language (84 clips across all 11 languages)
+python -m scripts.generate --langs hi,te     # selected languages only
+python -m scripts.generate                   # all 11 languages x 2 voices (168 clips)
 ```
-- Hindi: 12 prompts × 2 voices (`ritu-hi`, `simran-hi`) × 2 models = **48 clips**
-- Telugu: 12 prompts × 1 voice (`kavitha-te`) × 2 models = **24 clips**
+*(Users can already generate & evaluate their own text in any of the 11 languages via `POST /api/generate` without pre-generating every voice!)*
 
 ### 4. Run API & tests
 ```bash

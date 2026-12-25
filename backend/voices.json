@@ -1,26 +1,24 @@
 [
-  {
-    "id": "ritu-hi",
-    "name": "Ritu",
-    "language": "hi",
-    "bulbul:v4-pro": "ritu_hi_customer",
-    "bulbul:v4-flash": "ritu_hi_customer",
-    "bulbul:v3": "ritu"
-  },
-  {
-    "id": "simran-hi",
-    "name": "Simran",
-    "language": "hi",
-    "bulbul:v4-pro": "simran_hi_conversation",
-    "bulbul:v4-flash": "simran_hi_conversation",
-    "bulbul:v3": "simran"
-  },
-  {
-    "id": "kavitha-te",
-    "name": "Kavitha",
-    "language": "te",
-    "bulbul:v4-pro": "kavitha_te_conversation",
-    "bulbul:v4-flash": "kavitha_te_conversation",
-    "bulbul:v3": "kavitha"
-  }
+  {"id":"ritu-hi","name":"Ritu","language":"hi","bulbul:v4-pro":"ritu_hi_customer","bulbul:v4-flash":"ritu_hi_customer","bulbul:v3":"ritu"},
+  {"id":"simran-hi","name":"Simran","language":"hi","bulbul:v4-pro":"simran_hi_conversation","bulbul:v4-flash":"simran_hi_conversation","bulbul:v3":"simran"},
+  {"id":"kavitha-te","name":"Kavitha","language":"te","bulbul:v4-pro":"kavitha_te_conversation","bulbul:v4-flash":"kavitha_te_conversation","bulbul:v3":"kavitha"},
+  {"id":"pooja-te","name":"Pooja","language":"te","bulbul:v4-pro":"pooja_te_conversation","bulbul:v4-flash":"pooja_te_conversation","bulbul:v3":"pooja"},
+  {"id":"gokul-ta","name":"Gokul","language":"ta","bulbul:v4-pro":"gokul_ta_narration","bulbul:v4-flash":"gokul_ta_narration","bulbul:v3":"gokul"},
+  {"id":"meenakshi-ta","name":"Meenakshi","language":"ta","bulbul:v4-pro":"meenakshi_ta_narration","bulbul:v4-flash":"meenakshi_ta_narration","bulbul:v3":"kavya"},
+  {"id":"chaitra-kn","name":"Chaitra","language":"kn","bulbul:v4-pro":"chaitra_kn_conversation","bulbul:v4-flash":"chaitra_kn_conversation","bulbul:v3":"roopa"},
+  {"id":"chetan-kn","name":"Chetan","language":"kn","bulbul:v4-pro":"chetan_kn_conversation","bulbul:v4-flash":"chetan_kn_conversation","bulbul:v3":"rohan"},
+  {"id":"anagha-ml","name":"Anagha","language":"ml","bulbul:v4-pro":"anagha_ml_companion","bulbul:v4-flash":"anagha_ml_companion","bulbul:v3":"suhani"},
+  {"id":"midhun-ml","name":"Midhun","language":"ml","bulbul:v4-pro":"midhun_ml_companion","bulbul:v4-flash":"midhun_ml_companion","bulbul:v3":"mani"},
+  {"id":"roopa-bn","name":"Roopa","language":"bn","bulbul:v4-pro":"roopa_bn_conversational","bulbul:v4-flash":"roopa_bn_conversational","bulbul:v3":"roopa"},
+  {"id":"arnab-bn","name":"Arnab","language":"bn","bulbul:v4-pro":"arnab_bn_conversation","bulbul:v4-flash":"arnab_bn_conversation","bulbul:v3":"aditya"},
+  {"id":"pooja-gu","name":"Pooja","language":"gu","bulbul:v4-pro":"pooja_gu_conversational","bulbul:v4-flash":"pooja_gu_conversational","bulbul:v3":"pooja"},
+  {"id":"bhavik-gu","name":"Bhavik","language":"gu","bulbul:v4-pro":"bhavik_gu_conversation","bulbul:v4-flash":"bhavik_gu_conversation","bulbul:v3":"amit"},
+  {"id":"ishita-mr","name":"Ishita","language":"mr","bulbul:v4-pro":"ishita_mr_conversational","bulbul:v4-flash":"ishita_mr_conversational","bulbul:v3":"ishita"},
+  {"id":"soham-mr","name":"Soham","language":"mr","bulbul:v4-pro":"soham_mr_narration","bulbul:v4-flash":"soham_mr_narration","bulbul:v3":"soham"},
+  {"id":"anand-pa","name":"Anand","language":"pa","bulbul:v4-pro":"anand_pa_conversation","bulbul:v4-flash":"anand_pa_conversation","bulbul:v3":"anand"},
+  {"id":"harpreet-pa","name":"Harpreet","language":"pa","bulbul:v4-pro":"harpreet_pa_narration","bulbul:v4-flash":"harpreet_pa_narration","bulbul:v3":"simran"},
+  {"id":"barsha-od","name":"Barsha","language":"od","bulbul:v4-pro":"barsha_or_stories","bulbul:v4-flash":"barsha_or_stories","bulbul:v3":"priya"},
+  {"id":"manas-od","name":"Manas","language":"od","bulbul:v4-pro":"manas_or_customer","bulbul:v4-flash":"manas_or_customer","bulbul:v3":"rahul"},
+  {"id":"simran-en","name":"Simran","language":"en","bulbul:v4-pro":"simran_en_conversation","bulbul:v4-flash":"simran_en_conversation","bulbul:v3":"simran"},
+  {"id":"shubh-en","name":"Shubh","language":"en","bulbul:v4-pro":"shubh_en_narration","bulbul:v4-flash":"shubh_en_narration","bulbul:v3":"shubh"}
 ]

@@ -1,21 +1,21 @@
-"""Run from backend/:  python -m scripts.generate"""
+"""Run from backend/:
+  python -m scripts.generate                   # all languages & voices
+  python -m scripts.generate --one-voice       # 1 voice per language (saves credits!)
+  python -m scripts.generate --langs hi,te,ta  # selected languages only
+"""
+import argparse
 import base64
 import json
-import os
 import pathlib
-import sys
 import time
 import uuid
 
 from app.db import MODELS, db, get_sarvam_client
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
-client = get_sarvam_client()
-if client is None:
-    raise SystemExit("SARVAM_API_KEY is missing in .env")
 
 
-def synth(prompt: dict, model: str, speaker: str) -> bytes:
+def synth(client, prompt: dict, model: str, speaker: str) -> bytes:
     last_err = None
     for attempt in range(4):
         try:
@@ -37,10 +37,33 @@ def synth(prompt: dict, model: str, speaker: str) -> bytes:
 
 
 def main() -> None:
+    parser = argparse.ArgumentParser(description="Pre-generate blind benchmark audio clips")
+    parser.add_argument("--langs", default="", help="Comma-separated language codes (e.g. hi,te)")
+    parser.add_argument("--one-voice", action="store_true", help="Only generate the first voice per language")
+    args = parser.parse_args()
+
+    client = get_sarvam_client()
+    if client is None:
+        raise SystemExit("SARVAM_API_KEY is missing in .env")
+
+    selected_langs = {x.strip() for x in args.langs.split(",") if x.strip()} or None
     prompts = json.loads((ROOT / "prompts.json").read_text(encoding="utf-8"))
     voices = json.loads((ROOT / "voices.json").read_text(encoding="utf-8"))
 
-    # Verify every voice has a speaker mapping for both configured models before spending credits
+    if selected_langs:
+        prompts = [p for p in prompts if p["language"] in selected_langs]
+        voices = [v for v in voices if v["language"] in selected_langs]
+
+    if args.one_voice:
+        seen = set()
+        picked = []
+        for v in voices:
+            if v["language"] not in seen:
+                seen.add(v["language"])
+                picked.append(v)
+        voices = picked
+
+    # Verify every selected voice has a speaker mapping for both configured models
     for v in voices:
         for model in MODELS:
             if not v.get(model):
@@ -69,7 +92,7 @@ def main() -> None:
                     continue
 
                 speaker = v[model]
-                audio_bytes = synth(p, model, speaker)
+                audio_bytes = synth(client, p, model, speaker)
                 name = f"{uuid.uuid4()}.wav"  # random filename keeps the model hidden
                 db.storage.from_("audio").upload(
                     name, audio_bytes, {"content-type": "audio/wav"}

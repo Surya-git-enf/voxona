@@ -239,7 +239,32 @@ def test_health_and_voices():
     hi_voices = client.get("/api/voices", params={"language": "hi"}).json()
     assert [v["id"] for v in hi_voices] == ["ritu-hi", "simran-hi"]
     te_voices = client.get("/api/voices", params={"language": "te"}).json()
-    assert [v["id"] for v in te_voices] == ["kavitha-te"]
+    assert [v["id"] for v in te_voices] == ["kavitha-te", "pooja-te"]
+
+
+def test_all_11_languages_and_odia_code(reset_state):
+    _, fake_sarvam = reset_state
+    client = TestClient(main_mod.app)
+    langs = client.get("/api/languages").json()
+    codes = [l["code"] for l in langs]
+    assert codes == ["hi", "te", "ta", "kn", "ml", "bn", "gu", "mr", "pa", "od", "en"]
+    for code in codes:
+        vs = client.get("/api/voices", params={"language": code}).json()
+        assert len(vs) == 2, f"Expected 2 voices for {code}, got {vs}"
+
+    # Verify Odia uses language_code="od-IN" while speaker ID uses "_or_"
+    r = client.post(
+        "/api/generate",
+        json={
+            "tester_id": str(uuid.uuid4()),
+            "language": "od",
+            "voice": "barsha-od",
+            "text": "ଭାଇ, ଆଜି office ରେ ବହୁତ କାମ ଅଛି।",
+        },
+    )
+    assert r.status_code == 200
+    assert all(c[1] == "od-IN" for c in fake_sarvam.calls)
+    assert any("_or_" in c[3] for c in fake_sarvam.calls)
 
 
 def test_profile_requires_consent():

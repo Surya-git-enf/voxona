@@ -45,6 +45,22 @@ with open(os.path.join(os.path.dirname(__file__), "..", "voices.json"), encoding
 
 METRICS = ["quality", "language", "slang", "pronunciation", "emotion", "pacing", "overall"]
 
+LanguageCode = Literal["hi", "te", "ta", "kn", "ml", "bn", "gu", "mr", "pa", "od", "en"]
+
+LANGUAGES = [
+    {"code": "hi", "name": "Hindi", "native": "हिन्दी"},
+    {"code": "te", "name": "Telugu", "native": "తెలుగు"},
+    {"code": "ta", "name": "Tamil", "native": "தமிழ்"},
+    {"code": "kn", "name": "Kannada", "native": "ಕನ್ನಡ"},
+    {"code": "ml", "name": "Malayalam", "native": "മലയാളം"},
+    {"code": "bn", "name": "Bengali", "native": "বাংলা"},
+    {"code": "gu", "name": "Gujarati", "native": "ગુજરાતી"},
+    {"code": "mr", "name": "Marathi", "native": "मराठी"},
+    {"code": "pa", "name": "Punjabi", "native": "ਪੰਜਾਬੀ"},
+    {"code": "od", "name": "Odia", "native": "ଓଡ଼ିଆ"},
+    {"code": "en", "name": "English (India)", "native": "English"},
+]
+
 Tag = Literal[
     "name",
     "number",
@@ -106,7 +122,7 @@ class Submit(BaseModel):
 
 class GenerateRequest(BaseModel):
     tester_id: UUID
-    language: Literal["hi", "te"]
+    language: LanguageCode
     voice: str
     text: str = Field(min_length=3, max_length=500)
 
@@ -178,8 +194,13 @@ def health():
     return {"ok": True}
 
 
+@app.get("/api/languages")
+def languages():
+    return LANGUAGES
+
+
 @app.get("/api/voices")
-def voices(language: Literal["hi", "te"]):
+def voices(language: LanguageCode):
     return [{"id": v["id"], "name": v["name"]} for v in VOICES if v["language"] == language]
 
 
@@ -202,7 +223,7 @@ def save_profile(req: ProfileRequest, request: Request):
 
 
 @app.get("/api/next")
-def next_prompt(request: Request, tester_id: UUID, language: Literal["hi", "te"], voice: str):
+def next_prompt(request: Request, tester_id: UUID, language: LanguageCode, voice: str):
     check_rate_limit(f"next:{client_ip(request)}", 30)
     if not find_voice(language, voice):
         raise HTTPException(400, "Unknown voice for this language")
