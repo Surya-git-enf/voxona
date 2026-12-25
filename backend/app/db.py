@@ -3,5 +3,28 @@ from dotenv import load_dotenv
 from supabase import create_client
 
 load_dotenv()
-db = create_client(os.environ["SUPABASE_URL"], os.environ["SUPABASE_SERVICE_KEY"])
-MODELS = [os.getenv("MODEL_A", "bulbul:v4-flash"), os.getenv("MODEL_B", "bulbul:v3")]
+
+SUPABASE_URL = os.environ["SUPABASE_URL"].rstrip("/")
+db = create_client(SUPABASE_URL, os.environ["SUPABASE_SERVICE_KEY"])
+
+MODELS = [
+    os.getenv("MODEL_A", "bulbul:v4-flash"),
+    os.getenv("MODEL_B", "bulbul:v3"),
+]
+
+MAX_GEN_CHARS = int(os.getenv("MAX_GEN_CHARS", "200"))
+USER_DAILY_GEN_LIMIT = int(os.getenv("USER_DAILY_GEN_LIMIT", "3"))
+GLOBAL_DAILY_GEN_LIMIT = int(os.getenv("GLOBAL_DAILY_GEN_LIMIT", "50"))
+CREDITS_PER_EVAL = int(os.getenv("CREDITS_PER_EVAL", "50"))
+
+_raw_dl = os.getenv("ALLOW_DOWNLOAD_MODELS", "").strip()
+ALLOW_DOWNLOAD_MODELS = {m.strip() for m in _raw_dl.split(",") if m.strip()} if _raw_dl else None
+
+
+def get_sarvam_client():
+    api_key = os.getenv("SARVAM_API_KEY", "").strip()
+    if not api_key:
+        return None
+    from sarvamai import SarvamAI
+
+    return SarvamAI(api_subscription_key=api_key)

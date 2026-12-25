@@ -1,0 +1,405 @@
+import base64
+import copy
+import os
+import sys
+import types
+import uuid
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+from fastapi.testclient import TestClient
+
+# Ensure backend/ is importable and dummy env vars exist before importing app.main
+BACKEND_DIR = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(BACKEND_DIR))
+os.environ.setdefault("SUPABASE_URL", "https://demo.supabase.co")
+os.environ.setdefault("SUPABASE_SERVICE_KEY", "test-service-key")
+os.environ.setdefault("ADMIN_KEY", "secret-admin-key")
+os.environ.setdefault("ALLOWED_ORIGINS", "http://localhost:3000, https://voxora.vercel.app")
+os.environ.setdefault("MODEL_A", "bulbul:v4-flash")
+os.environ.setdefault("MODEL_B", "bulbul:v3")
+os.environ.setdefault("USER_DAILY_GEN_LIMIT", "2")
+os.environ.setdefault("GLOBAL_DAILY_GEN_LIMIT", "5")
+os.environ.setdefault("CREDITS_PER_EVAL", "50")
+
+
+class FakeQuery:
+    def __init__(self, store, table):
+        self.store = store
+        self.table = table
+        self.op = "select"
+        self.payload = None
+        self.filters = []
+        self._order_col = None
+        self._order_desc = False
+        self._limit = None
+        self._select_cols = "*"
+
+    def select(self, cols="*"):
+        self.op = "select"
+        self._select_cols = cols
+        return self
+
+    def insert(self, data):
+        self.op = "insert"
+        self.payload = data
+        return self
+
+    def upsert(self, data):
+        self.op = "upsert"
+        self.payload = data
+        return self
+
+    def update(self, data):
+        self.op = "update"
+        self.payload = data
+        return self
+
+    def eq(self, col, val):
+        self.filters.append(lambda r: str(r.get(col)) == str(val))
+        return self
+
+    def gte(self, col, val):
+        self.filters.append(lambda r: (r.get(col) or "") >= val)
+        return self
+
+    def order(self, col, desc=False):
+        self._order_col = col
+        self._order_desc = desc
+        return self
+
+    def limit(self, n):
+        self._limit = n
+        return self
+
+    @property
+    def not_(self):
+        parent = self
+
+        class NotFilter:
+            def is_(self, col, val):
+                if val == "null":
+                    parent.filters.append(lambda r: r.get(col) is not None)
+                return parent
+
+        return NotFilter()
+
+    def is_(self, col, val):
+        if val == "null":
+            self.filters.append(lambda r: r.get(col) is None)
+        return self
+
+    def execute(self):
+        rows = self.store.setdefault(self.table, [])
+        if self.op == "select":
+            matched = [copy.deepcopy(r) for r in rows if all(f(r) for f in self.filters)]
+            if self._order_col:
+                matched.sort(key=lambda r: r.get(self._order_col) or "", reverse=self._order_desc)
+            if self._limit is not None:
+                matched = matched[: self._limit]
+            if "prompts(" in self._select_cols and self.table == "comparisons":
+                prompts = {p["id"]: p for p in self.store.get("prompts", [])}
+                for r in matched:
+                    pid = r.get("prompt_id")
+                    r["prompts"] = copy.deepcopy(prompts.get(pid)) if pid else None
+            return SimpleNamespace(data=matched)
+
+        if self.op == "insert":
+            items = self.payload if isinstance(self.payload, list) else [self.payload]
+            inserted = []
+            for item in items:
+                if self.table == "credit_ledger":
+                    cid = item.get("comparison_id")
+                    if cid and any(e.get("comparison_id") == cid for e in rows):
+                        raise ValueError("duplicate comparison_id")
+                row = copy.deepcopy(item)
+                row.setdefault("id", str(uuid.uuid4()))
+                row.setdefault("created_at", "2026-12-25T13:00:00+00:00")
+                rows.append(row)
+                inserted.append(copy.deepcopy(row))
+            return SimpleNamespace(data=inserted)
+
+        if self.op == "upsert":
+            items = self.payload if isinstance(self.payload, list) else [self.payload]
+            pk = "tester_id" if self.table == "tester_profiles" else "id"
+            out = []
+            for item in items:
+                existing = next((r for r in rows if r.get(pk) == item.get(pk)), None)
+                if existing:
+                    existing.update(copy.deepcopy(item))
+                    out.append(copy.deepcopy(existing))
+                else:
+                    row = copy.deepcopy(item)
+                    rows.append(row)
+                    out.append(copy.deepcopy(row))
+            return SimpleNamespace(data=out)
+
+        if self.op == "update":
+            updated = []
+            for r in rows:
+                if all(f(r) for f in self.filters):
+                    r.update(copy.deepcopy(self.payload))
+                    updated.append(copy.deepcopy(r))
+            return SimpleNamespace(data=updated)
+
+        raise AssertionError(f"Unsupported op: {self.op}")
+
+
+class FakeStorageBucket:
+    def __init__(self, blobs):
+        self.blobs = blobs
+
+    def upload(self, name, content, opts=None):
+        self.blobs[name] = content
+
+    def get_public_url(self, name):
+        return f"https://demo.supabase.co/storage/v1/object/public/audio/{name}"
+
+
+class FakeDB:
+    def __init__(self):
+        self.store = {
+            "prompts": [
+                {"id": "hi1", "language": "hi", "category": "names", "text": "श्रीनिवासन कल आएँगे।"},
+                {"id": "hi2", "language": "hi", "category": "code-mixed", "text": "यार meeting cancel हो गई।"},
+            ],
+            "clips": [
+                {"prompt_id": "hi1", "model": "bulbul:v4-flash", "voice": "ritu-hi", "url": "https://demo.supabase.co/storage/v1/object/public/audio/a1.wav"},
+                {"prompt_id": "hi1", "model": "bulbul:v3", "voice": "ritu-hi", "url": "https://demo.supabase.co/storage/v1/object/public/audio/b1.wav"},
+                {"prompt_id": "hi2", "model": "bulbul:v4-flash", "voice": "ritu-hi", "url": "https://demo.supabase.co/storage/v1/object/public/audio/a2.wav"},
+                {"prompt_id": "hi2", "model": "bulbul:v3", "voice": "ritu-hi", "url": "https://demo.supabase.co/storage/v1/object/public/audio/b2.wav"},
+            ],
+            "comparisons": [],
+            "custom_jobs": [],
+            "credit_ledger": [],
+            "tester_profiles": [],
+        }
+        self.blobs = {"a1.wav": b"RIFFfakewav1", "b1.wav": b"RIFFfakewav2"}
+        self.storage = SimpleNamespace(from_=lambda bucket: FakeStorageBucket(self.blobs))
+
+    def table(self, name):
+        return FakeQuery(self.store, name)
+
+
+class FakeSarvam:
+    def __init__(self):
+        self.calls = []
+        self.text_to_speech = SimpleNamespace(convert=self._convert)
+
+    def _convert(self, *, text, language_code, model, speaker):
+        self.calls.append((text, language_code, model, speaker))
+        audio = base64.b64encode(f"RIFF-{model}-{speaker}".encode()).decode()
+        return SimpleNamespace(audios=[audio])
+
+
+# Inject fake supabase module before importing app.main
+fake_supabase = types.ModuleType("supabase")
+fake_supabase.create_client = lambda url, key: FakeDB()
+sys.modules["supabase"] = fake_supabase
+
+import app.main as main_mod  # noqa: E402
+
+
+@pytest.fixture(autouse=True)
+def reset_state(monkeypatch):
+    fake_db = FakeDB()
+    fake_sarvam = FakeSarvam()
+    monkeypatch.setattr(main_mod, "db", fake_db)
+    monkeypatch.setattr(main_mod, "get_sarvam_client", lambda: fake_sarvam)
+    monkeypatch.setattr(main_mod, "ALLOW_DOWNLOAD_MODELS", None)
+    main_mod._RATE_BUCKETS.clear()
+
+    def fake_httpx_get(url, timeout=30.0):
+        name = url.rsplit("/", 1)[-1]
+        data = fake_db.blobs.get(name)
+        if data is None:
+            return SimpleNamespace(status_code=404, content=b"")
+        return SimpleNamespace(status_code=200, content=data)
+
+    monkeypatch.setattr(main_mod.httpx, "get", fake_httpx_get)
+    return fake_db, fake_sarvam
+
+
+def sample_rating(score=4):
+    return {
+        "quality": score,
+        "language": score,
+        "slang": score,
+        "pronunciation": score,
+        "emotion": score,
+        "pacing": score,
+        "overall": score,
+    }
+
+
+def test_health_and_voices():
+    client = TestClient(main_mod.app)
+    assert client.get("/health").json() == {"ok": True}
+    hi_voices = client.get("/api/voices", params={"language": "hi"}).json()
+    assert [v["id"] for v in hi_voices] == ["ritu-hi", "simran-hi"]
+    te_voices = client.get("/api/voices", params={"language": "te"}).json()
+    assert [v["id"] for v in te_voices] == ["kavitha-te"]
+
+
+def test_profile_requires_consent():
+    client = TestClient(main_mod.app)
+    tid = str(uuid.uuid4())
+    r = client.post("/api/profile", json={"tester_id": tid, "display_name": "Surya", "experience_level": "creator", "consent_accepted": False})
+    assert r.status_code == 400
+    r2 = client.post("/api/profile", json={"tester_id": tid, "display_name": "Surya", "experience_level": "creator", "consent_accepted": True})
+    assert r2.status_code == 200
+
+
+def test_generate_blind_eval_download_gate_and_credits(reset_state):
+    _, fake_sarvam = reset_state
+    client = TestClient(main_mod.app)
+    tid = str(uuid.uuid4())
+
+    # Rejects over max chars
+    too_long = "अ" * 201
+    assert client.post("/api/generate", json={"tester_id": tid, "language": "hi", "voice": "ritu-hi", "text": too_long}).status_code == 400
+
+    # Generates blind A/B pair using language_code (not target_language_code)
+    g = client.post("/api/generate", json={"tester_id": tid, "language": "hi", "voice": "ritu-hi", "text": "यार, यह demo बहुत smooth है!"})
+    assert g.status_code == 200
+    body = g.json()
+    assert "left_model" not in body and "right_model" not in body
+    assert "bulbul" not in body["left_url"] and "bulbul" not in body["right_url"]
+    assert body["download_unlocked"] is False
+    assert body["remaining_today"] == 1
+    assert len(fake_sarvam.calls) == 2
+    assert all(c[1] == "hi-IN" for c in fake_sarvam.calls)
+
+    cid = body["comparison_id"]
+
+    # Download blocked before evaluation submit
+    dl_blocked = client.get(f"/api/download/{cid}/left", params={"tester_id": tid})
+    assert dl_blocked.status_code == 403
+
+    # Submit evaluation -> unlocks download + reveals models + awards 50 credits
+    sub = client.post(
+        "/api/submit",
+        json={
+            "comparison_id": cid,
+            "tester_id": tid,
+            "preferred": "left",
+            "left": sample_rating(5),
+            "right": sample_rating(3),
+            "left_tags": [],
+            "right_tags": ["slang", "robotic"],
+            "note": "private tester note",
+        },
+    )
+    assert sub.status_code == 200
+    sbody = sub.json()
+    assert sbody["download_unlocked"] is True
+    assert sbody["credits_awarded"] == 50
+    assert sbody["credit_balance"] == 50
+    assert {sbody["left_model"], sbody["right_model"]} == {"bulbul:v4-flash", "bulbul:v3"}
+
+    # Replay submit returns 409 and does NOT double-credit
+    replay = client.post(
+        "/api/submit",
+        json={
+            "comparison_id": cid,
+            "tester_id": tid,
+            "preferred": "left",
+            "left": sample_rating(5),
+            "right": sample_rating(3),
+        },
+    )
+    assert replay.status_code == 409
+    wallet = client.get("/api/wallet", params={"tester_id": tid}).json()
+    assert wallet["balance"] == 50
+    assert wallet["evaluations_completed"] == 1
+
+    # Download now succeeds
+    dl_ok = client.get(f"/api/download/{cid}/left", params={"tester_id": tid})
+    assert dl_ok.status_code == 200
+    assert "attachment" in dl_ok.headers["content-disposition"]
+    assert dl_ok.content.startswith(b"RIFF-")
+
+    # Dashboard hides tester_id and note, shows preliminary warning
+    dash = client.get("/api/dashboard").json()
+    dash_text = str(dash)
+    assert tid not in dash_text
+    assert "private tester note" not in dash_text
+    assert dash["preliminary"] is True
+    assert dash["count"] == 1
+
+    # Export requires X-Admin-Key
+    assert client.get("/api/export").status_code == 401
+    exp = client.get("/api/export", headers={"X-Admin-Key": "secret-admin-key"})
+    assert exp.status_code == 200
+    assert "quality,language,slang,pronunciation,emotion,pacing,overall" in exp.text
+    assert "private tester note" in exp.text
+
+
+def test_benchmark_next_and_losses(reset_state):
+    client = TestClient(main_mod.app)
+    tid = str(uuid.uuid4())
+    nxt = client.get("/api/next", params={"tester_id": tid, "language": "hi", "voice": "ritu-hi"}).json()
+    assert nxt["done"] is False
+    assert "left_model" not in nxt
+    cid = nxt["comparison_id"]
+
+    # Force MODEL_A to lose so losses[] is populated
+    fake_db = reset_state[0]
+    row = next(r for r in fake_db.store["comparisons"] if r["id"] == cid)
+    loser_side = "left" if row["left_model"] == "bulbul:v4-flash" else "right"
+    winner_side = "right" if loser_side == "left" else "left"
+
+    client.post(
+        "/api/submit",
+        json={
+            "comparison_id": cid,
+            "tester_id": tid,
+            "preferred": winner_side,
+            "left": sample_rating(5 if winner_side == "left" else 2),
+            "right": sample_rating(5 if winner_side == "right" else 2),
+            "left_tags": ["name"] if loser_side == "left" else [],
+            "right_tags": ["name"] if loser_side == "right" else [],
+        },
+    )
+
+    dash = client.get("/api/dashboard").json()
+    assert len(dash["losses"]) == 1
+    assert dash["losses"][0]["winner"] == "bulbul:v3"
+    assert dash["losses"][0]["loser"] == "bulbul:v4-flash"
+    assert dash["losses"][0]["loser_tags"] == ["name"]
+    assert dash["losses"][0]["model_a_url"] is not None
+    assert dash["losses"][0]["model_b_url"] is not None
+
+
+def test_daily_generation_limit_and_download_allowlist(monkeypatch):
+    client = TestClient(main_mod.app)
+    tid = str(uuid.uuid4())
+    assert client.post("/api/generate", json={"tester_id": tid, "language": "hi", "voice": "ritu-hi", "text": "नमस्ते दोस्त एक"}).status_code == 200
+    assert client.post("/api/generate", json={"tester_id": tid, "language": "hi", "voice": "ritu-hi", "text": "नमस्ते दोस्त दो"}).status_code == 200
+    r3 = client.post("/api/generate", json={"tester_id": tid, "language": "hi", "voice": "ritu-hi", "text": "नमस्ते दोस्त तीन"})
+    assert r3.status_code == 429
+
+    # Block downloads if model is not in ALLOW_DOWNLOAD_MODELS
+    monkeypatch.setattr(main_mod, "ALLOW_DOWNLOAD_MODELS", {"bulbul:v3"})
+    tid2 = str(uuid.uuid4())
+    g = client.post(
+        "/api/generate",
+        json={"tester_id": tid2, "language": "hi", "voice": "ritu-hi", "text": "नमस्ते चार"},
+    ).json()
+    cid2 = g["comparison_id"]
+    s2 = client.post(
+        "/api/submit",
+        json={
+            "comparison_id": cid2,
+            "tester_id": tid2,
+            "preferred": "left",
+            "left": sample_rating(4),
+            "right": sample_rating(4),
+        },
+    ).json()
+    blocked_side = "left" if s2["left_model"] == "bulbul:v4-flash" else "right"
+    assert client.get(f"/api/download/{cid2}/{blocked_side}", params={"tester_id": tid2}).status_code == 403
+    assert main_mod.is_download_allowed("bulbul:v3") is True
+    assert main_mod.is_download_allowed("bulbul:v4-flash") is False
+    assert main_mod.is_download_allowed("bulbul:v4-pro") is False

@@ -1,29 +1,97 @@
-import csv, io, json, os, random, secrets
-from collections import Counter
-from datetime import datetime, timezone
+import base64
+import csv
+import io
+import json
+import os
+import random
+import secrets
+import threading
+import time
+import uuid
+from collections import Counter, defaultdict, deque
+from datetime import datetime, timedelta, timezone
 from typing import Literal
 from uuid import UUID
-from fastapi import Depends, FastAPI, Header, HTTPException, Response
+
+import httpx
+from fastapi import Depends, FastAPI, Header, HTTPException, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
-from .db import db, MODELS
+
+from .db import (
+    ALLOW_DOWNLOAD_MODELS,
+    CREDITS_PER_EVAL,
+    GLOBAL_DAILY_GEN_LIMIT,
+    MAX_GEN_CHARS,
+    MODELS,
+    SUPABASE_URL,
+    USER_DAILY_GEN_LIMIT,
+    db,
+    get_sarvam_client,
+)
 
 app = FastAPI(title="Voxora API")
-app.add_middleware(CORSMiddleware, allow_origins=os.getenv("ALLOWED_ORIGINS", "").split(","),
-                   allow_methods=["GET", "POST"], allow_headers=["*"])
+
+origins = [o.strip() for o in os.getenv("ALLOWED_ORIGINS", "").split(",") if o.strip()]
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=origins,
+    allow_methods=["GET", "POST"],
+    allow_headers=["*"],
+)
+
 with open(os.path.join(os.path.dirname(__file__), "..", "voices.json"), encoding="utf-8") as f:
     VOICES = json.load(f)
-METRICS = ["naturalness", "pronunciation", "emotion", "pacing", "overall"]
+
+METRICS = ["quality", "language", "slang", "pronunciation", "emotion", "pacing", "overall"]
+
+Tag = Literal[
+    "name",
+    "number",
+    "robotic",
+    "pause",
+    "emotion",
+    "english_word",
+    "code_mix",
+    "slang",
+    "too_fast",
+    "too_slow",
+    "glitch",
+    "other",
+]
+
+# Simple in-memory per-IP rate limiter (sliding 60s window)
+_RATE_LOCK = threading.Lock()
+_RATE_BUCKETS: dict[str, deque[float]] = defaultdict(deque)
+
+
+def check_rate_limit(key: str, limit: int, window_seconds: int = 60) -> None:
+    now = time.monotonic()
+    with _RATE_LOCK:
+        bucket = _RATE_BUCKETS[key]
+        while bucket and now - bucket[0] > window_seconds:
+            bucket.popleft()
+        if len(bucket) >= limit:
+            raise HTTPException(429, "Too many requests — please wait a moment and try again.")
+        bucket.append(now)
+
+
+def client_ip(request: Request) -> str:
+    forwarded = request.headers.get("x-forwarded-for", "")
+    if forwarded:
+        return forwarded.split(",")[0].strip()
+    return request.client.host if request.client else "unknown"
+
 
 class Rating(BaseModel):
-    naturalness: int = Field(ge=1, le=5)
+    quality: int = Field(ge=1, le=5)
+    language: int = Field(ge=1, le=5)
+    slang: int = Field(ge=1, le=5)
     pronunciation: int = Field(ge=1, le=5)
     emotion: int = Field(ge=1, le=5)
     pacing: int = Field(ge=1, le=5)
     overall: int = Field(ge=1, le=5)
 
-Tag = Literal["name", "number", "robotic", "pause", "emotion", "english_word",
-              "code_mix", "too_fast", "too_slow", "glitch", "other"]
 
 class Submit(BaseModel):
     comparison_id: UUID
@@ -35,74 +103,475 @@ class Submit(BaseModel):
     right_tags: list[Tag] = []
     note: str = Field("", max_length=500)
 
+
+class GenerateRequest(BaseModel):
+    tester_id: UUID
+    language: Literal["hi", "te"]
+    voice: str
+    text: str = Field(min_length=3, max_length=500)
+
+
+class ProfileRequest(BaseModel):
+    tester_id: UUID
+    display_name: str = Field("", max_length=60)
+    experience_level: Literal["", "casual", "creator", "developer", "linguist"] = ""
+    consent_accepted: bool
+
+
 def admin(x_admin_key: str = Header("")):
     key = os.getenv("ADMIN_KEY")
     if not key or not secrets.compare_digest(x_admin_key.encode(), key.encode()):
         raise HTTPException(401, "Admins only")
 
+
+def find_voice(language: str, voice_id: str) -> dict | None:
+    return next((v for v in VOICES if v["id"] == voice_id and v["language"] == language), None)
+
+
+def is_download_allowed(model: str) -> bool:
+    if ALLOW_DOWNLOAD_MODELS is None:
+        return True
+    return model in ALLOW_DOWNLOAD_MODELS
+
+
+def wallet_balance(tester_id: str) -> tuple[int, list[dict]]:
+    entries = (
+        db.table("credit_ledger")
+        .select("delta, reason, created_at")
+        .eq("tester_id", tester_id)
+        .order("created_at", desc=True)
+        .limit(50)
+        .execute()
+        .data
+    )
+    balance = sum(int(e["delta"]) for e in entries)
+    return balance, entries
+
+
+def prompt_meta(c: dict) -> dict:
+    p = c.get("prompts")
+    if p:
+        return {
+            "language": p.get("language", ""),
+            "category": p.get("category", ""),
+            "text": p.get("text", ""),
+        }
+    return {
+        "language": c.get("language") or "",
+        "category": c.get("category") or "custom",
+        "text": c.get("custom_text") or "",
+    }
+
+
+def _synth_tts(sarvam, text: str, language: str, model: str, speaker: str) -> bytes:
+    r = sarvam.text_to_speech.convert(
+        text=text,
+        language_code=f"{language}-IN",
+        model=model,
+        speaker=speaker,
+    )
+    return base64.b64decode(r.audios[0])
+
+
 @app.get("/health")
 def health():
     return {"ok": True}
+
 
 @app.get("/api/voices")
 def voices(language: Literal["hi", "te"]):
     return [{"id": v["id"], "name": v["name"]} for v in VOICES if v["language"] == language]
 
+
+@app.post("/api/profile")
+def save_profile(req: ProfileRequest, request: Request):
+    check_rate_limit(f"profile:{client_ip(request)}", 20)
+    if not req.consent_accepted:
+        raise HTTPException(400, "Consent is required to participate")
+    now = datetime.now(timezone.utc).isoformat()
+    db.table("tester_profiles").upsert(
+        {
+            "tester_id": str(req.tester_id),
+            "display_name": req.display_name.strip() or None,
+            "experience_level": req.experience_level or None,
+            "consent_accepted_at": now,
+            "updated_at": now,
+        }
+    ).execute()
+    return {"ok": True}
+
+
 @app.get("/api/next")
-def next_prompt(tester_id: UUID, language: Literal["hi", "te"], voice: str):
-    if not any(v["id"] == voice and v["language"] == language for v in VOICES):
+def next_prompt(request: Request, tester_id: UUID, language: Literal["hi", "te"], voice: str):
+    check_rate_limit(f"next:{client_ip(request)}", 30)
+    if not find_voice(language, voice):
         raise HTTPException(400, "Unknown voice for this language")
-    done = {r["prompt_id"] for r in db.table("comparisons").select("prompt_id")
-            .eq("tester_id", str(tester_id)).eq("voice", voice).not_.is_("submitted_at", "null").execute().data}
+    done = {
+        r["prompt_id"]
+        for r in db.table("comparisons")
+        .select("prompt_id")
+        .eq("tester_id", str(tester_id))
+        .eq("voice", voice)
+        .not_.is_("submitted_at", "null")
+        .execute()
+        .data
+        if r.get("prompt_id")
+    }
     prompts = db.table("prompts").select("*").eq("language", language).execute().data
-    clips = {(c["prompt_id"], c["model"]): c["url"] for c in db.table("clips").select("*").eq("voice", voice).execute().data}
+    clips = {
+        (c["prompt_id"], c["model"]): c["url"]
+        for c in db.table("clips").select("*").eq("voice", voice).execute().data
+    }
     ready = [p for p in prompts if all((p["id"], m) in clips for m in MODELS)]
     todo = [p for p in ready if p["id"] not in done]
     if not todo:
         return {"done": True, "total": len(ready)}
     p = random.choice(todo)
     left, right = random.sample(MODELS, 2)
-    row = db.table("comparisons").insert({"tester_id": str(tester_id), "prompt_id": p["id"], "voice": voice,
-                                          "left_model": left, "right_model": right}).execute().data[0]
-    return {"done": False, "comparison_id": row["id"], "prompt": p,
-            "progress": len(ready) - len(todo) + 1, "total": len(ready),
-            "left_url": clips[(p["id"], left)], "right_url": clips[(p["id"], right)]}
+    left_url = clips[(p["id"], left)]
+    right_url = clips[(p["id"], right)]
+    row = (
+        db.table("comparisons")
+        .insert(
+            {
+                "tester_id": str(tester_id),
+                "prompt_id": p["id"],
+                "voice": voice,
+                "language": language,
+                "category": p["category"],
+                "left_model": left,
+                "right_model": right,
+                "left_url": left_url,
+                "right_url": right_url,
+            }
+        )
+        .execute()
+        .data[0]
+    )
+    return {
+        "done": False,
+        "comparison_id": row["id"],
+        "prompt": p,
+        "progress": len(ready) - len(todo) + 1,
+        "total": len(ready),
+        "left_url": left_url,
+        "right_url": right_url,
+        "download_unlocked": False,
+    }
+
+
+@app.post("/api/generate")
+def generate_custom(req: GenerateRequest, request: Request):
+    check_rate_limit(f"gen:{client_ip(request)}", 10)
+    text = req.text.strip()
+    if len(text) < 3:
+        raise HTTPException(400, "Enter at least 3 characters")
+    if len(text) > MAX_GEN_CHARS:
+        raise HTTPException(400, f"Text must be {MAX_GEN_CHARS} characters or fewer")
+
+    v = find_voice(req.language, req.voice)
+    if not v:
+        raise HTTPException(400, "Unknown voice for this language")
+    for m in MODELS:
+        if not v.get(m):
+            raise HTTPException(503, f"Speaker not configured for {m} on voice {req.voice}")
+
+    sarvam = get_sarvam_client()
+    if sarvam is None:
+        raise HTTPException(503, "Live generation is not enabled on this server")
+
+    since = (datetime.now(timezone.utc) - timedelta(hours=24)).isoformat()
+    user_jobs = (
+        db.table("custom_jobs")
+        .select("id")
+        .eq("tester_id", str(req.tester_id))
+        .gte("created_at", since)
+        .execute()
+        .data
+    )
+    if len(user_jobs) >= USER_DAILY_GEN_LIMIT:
+        raise HTTPException(
+            429,
+            f"Daily limit reached ({USER_DAILY_GEN_LIMIT} custom pairs/day). You can still rate benchmark prompts!",
+        )
+
+    global_jobs = (
+        db.table("custom_jobs")
+        .select("id")
+        .gte("created_at", since)
+        .execute()
+        .data
+    )
+    if len(global_jobs) >= GLOBAL_DAILY_GEN_LIMIT:
+        raise HTTPException(
+            429,
+            "Global daily generation cap reached. Please try the pre-generated benchmark lab!",
+        )
+
+    left, right = random.sample(MODELS, 2)
+    try:
+        left_audio = _synth_tts(sarvam, text, req.language, left, v[left])
+        right_audio = _synth_tts(sarvam, text, req.language, right, v[right])
+    except Exception as e:
+        raise HTTPException(502, f"Voice synthesis failed: {e}") from e
+
+    # Random UUID filenames keep model identity hidden before submit
+    left_name = f"{uuid.uuid4()}.wav"
+    right_name = f"{uuid.uuid4()}.wav"
+    db.storage.from_("audio").upload(left_name, left_audio, {"content-type": "audio/wav"})
+    db.storage.from_("audio").upload(right_name, right_audio, {"content-type": "audio/wav"})
+    left_url = db.storage.from_("audio").get_public_url(left_name)
+    right_url = db.storage.from_("audio").get_public_url(right_name)
+
+    row = (
+        db.table("comparisons")
+        .insert(
+            {
+                "tester_id": str(req.tester_id),
+                "prompt_id": None,
+                "voice": req.voice,
+                "language": req.language,
+                "category": "custom",
+                "custom_text": text,
+                "left_model": left,
+                "right_model": right,
+                "left_url": left_url,
+                "right_url": right_url,
+            }
+        )
+        .execute()
+        .data[0]
+    )
+
+    db.table("custom_jobs").insert(
+        {
+            "tester_id": str(req.tester_id),
+            "comparison_id": row["id"],
+            "language": req.language,
+            "voice": req.voice,
+            "char_count": len(text),
+        }
+    ).execute()
+
+    return {
+        "done": False,
+        "comparison_id": row["id"],
+        "prompt": {"id": None, "language": req.language, "category": "custom", "text": text},
+        "left_url": left_url,
+        "right_url": right_url,
+        "download_unlocked": False,
+        "remaining_today": max(0, USER_DAILY_GEN_LIMIT - len(user_jobs) - 1),
+    }
+
 
 @app.post("/api/submit")
-def submit(s: Submit):
-    found = db.table("comparisons").select("*").eq("id", str(s.comparison_id)) \
-        .eq("tester_id", str(s.tester_id)).execute().data
+def submit(s: Submit, request: Request):
+    check_rate_limit(f"submit:{client_ip(request)}", 30)
+    found = (
+        db.table("comparisons")
+        .select("*")
+        .eq("id", str(s.comparison_id))
+        .eq("tester_id", str(s.tester_id))
+        .execute()
+        .data
+    )
     if not found:
         raise HTTPException(404, "Comparison not found")
     c = found[0]
     l, r = c["left_model"], c["right_model"]
-    saved = db.table("comparisons").update({
-        "preferred": {"left": l, "right": r, "none": "none"}[s.preferred],
-        "ratings": {l: s.left.model_dump(), r: s.right.model_dump()},
-        "tags": {l: s.left_tags, r: s.right_tags}, "note": s.note,
-        "submitted_at": datetime.now(timezone.utc).isoformat(),
-    }).eq("id", c["id"]).is_("submitted_at", "null").execute().data
+    saved = (
+        db.table("comparisons")
+        .update(
+            {
+                "preferred": {"left": l, "right": r, "none": "none"}[s.preferred],
+                "ratings": {l: s.left.model_dump(), r: s.right.model_dump()},
+                "tags": {l: s.left_tags, r: s.right_tags},
+                "note": s.note,
+                "submitted_at": datetime.now(timezone.utc).isoformat(),
+            }
+        )
+        .eq("id", c["id"])
+        .is_("submitted_at", "null")
+        .execute()
+        .data
+    )
     if not saved:
         raise HTTPException(409, "Already submitted")
-    return {"left_model": l, "right_model": r}
 
-def rows():
-    data = db.table("comparisons").select("*, prompts(language, category, text)") \
-        .not_.is_("submitted_at", "null").order("submitted_at", desc=True).limit(1000).execute().data
+    # Award credits once per comparison (50% value flywheel ledger)
+    credits_awarded = CREDITS_PER_EVAL
+    try:
+        db.table("credit_ledger").insert(
+            {
+                "tester_id": str(s.tester_id),
+                "delta": credits_awarded,
+                "reason": "blind_evaluation",
+                "comparison_id": str(c["id"]),
+            }
+        ).execute()
+    except Exception:
+        credits_awarded = 0
+
+    balance, _ = wallet_balance(str(s.tester_id))
+    left_dl_ok = is_download_allowed(l)
+    right_dl_ok = is_download_allowed(r)
+
+    return {
+        "left_model": l,
+        "right_model": r,
+        "download_unlocked": left_dl_ok or right_dl_ok,
+        "left_download_allowed": left_dl_ok,
+        "right_download_allowed": right_dl_ok,
+        "left_download_url": (
+            f"/api/download/{c['id']}/left?tester_id={s.tester_id}" if left_dl_ok else None
+        ),
+        "right_download_url": (
+            f"/api/download/{c['id']}/right?tester_id={s.tester_id}" if right_dl_ok else None
+        ),
+        "credits_awarded": credits_awarded,
+        "credit_balance": balance,
+    }
+
+
+@app.get("/api/download/{comparison_id}/{side}")
+def download_clip(
+    comparison_id: UUID,
+    side: Literal["left", "right"],
+    tester_id: UUID,
+    request: Request,
+):
+    check_rate_limit(f"dl:{client_ip(request)}", 40)
+    found = (
+        db.table("comparisons")
+        .select("*")
+        .eq("id", str(comparison_id))
+        .eq("tester_id", str(tester_id))
+        .execute()
+        .data
+    )
+    if not found:
+        raise HTTPException(404, "Comparison not found")
+    c = found[0]
+    if not c.get("submitted_at"):
+        raise HTTPException(403, "Complete and submit your evaluation first to unlock download")
+
+    model = c["left_model"] if side == "left" else c["right_model"]
+    if not is_download_allowed(model):
+        raise HTTPException(403, f"Download is disabled for {model} under preview terms")
+
+    url = c.get("left_url") if side == "left" else c.get("right_url")
+    if not url and c.get("prompt_id"):
+        clip = (
+            db.table("clips")
+            .select("url")
+            .eq("prompt_id", c["prompt_id"])
+            .eq("model", model)
+            .eq("voice", c["voice"])
+            .execute()
+            .data
+        )
+        if clip:
+            url = clip[0]["url"]
+
+    if not url or not url.startswith(SUPABASE_URL):
+        raise HTTPException(404, "Audio file not found")
+
+    resp = httpx.get(url, timeout=30.0)
+    if resp.status_code != 200:
+        raise HTTPException(502, "Failed to fetch audio file from storage")
+
+    filename = f"voxora-{side}.wav"
+    return Response(
+        content=resp.content,
+        media_type="audio/wav",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
+
+
+@app.get("/api/wallet")
+def wallet(tester_id: UUID, request: Request):
+    check_rate_limit(f"wallet:{client_ip(request)}", 40)
+    balance, entries = wallet_balance(str(tester_id))
+    return {
+        "balance": balance,
+        "credits_per_eval": CREDITS_PER_EVAL,
+        "evaluations_completed": sum(1 for e in entries if e.get("reason") == "blind_evaluation"),
+        "share_model": "50% of evaluation value returned as TTS credits",
+        "history": entries[:20],
+    }
+
+
+def rows() -> list[dict]:
+    data = (
+        db.table("comparisons")
+        .select("*, prompts(language, category, text)")
+        .not_.is_("submitted_at", "null")
+        .order("submitted_at", desc=True)
+        .limit(1000)
+        .execute()
+        .data
+    )
     return [c for c in data if {c["left_model"], c["right_model"]} == set(MODELS)]
 
-def stats(data):
+
+def stats(data: list[dict]) -> dict:
     n = len(data)
-    out = {"count": n, "no_preference": sum(c["preferred"] == "none" for c in data) / n if n else 0, "models": {}}
+    out = {
+        "count": n,
+        "no_preference": sum(c["preferred"] == "none" for c in data) / n if n else 0,
+        "models": {},
+    }
     for m in MODELS:
-        out["models"][m] = {
-            "win_rate": sum(c["preferred"] == m for c in data) / n if n else 0,
-            **{k: round(sum(c["ratings"][m][k] for c in data) / n, 2) if n else 0 for k in METRICS}}
+        model_stats = {"win_rate": sum(c["preferred"] == m for c in data) / n if n else 0}
+        for k in METRICS:
+            vals = [
+                c["ratings"][m][k]
+                for c in data
+                if m in c.get("ratings", {}) and k in c["ratings"][m]
+            ]
+            model_stats[k] = round(sum(vals) / len(vals), 2) if vals else 0
+        out["models"][m] = model_stats
     return out
 
-def group(data, key):
-    names = {c["prompts"][key] for c in data}
-    return {g: stats([c for c in data if c["prompts"][key] == g]) for g in names}
+
+def group(data: list[dict], key: str) -> dict:
+    names = {prompt_meta(c)[key] for c in data if prompt_meta(c)[key]}
+    return {g: stats([c for c in data if prompt_meta(c)[key] == g]) for g in sorted(names)}
+
+
+def model_a_losses(data: list[dict], a: str, b: str) -> list[dict]:
+    """Return up to 3 anonymized real examples where MODEL_A lost to MODEL_B."""
+    losses = [c for c in data if c.get("preferred") == b]
+    losses.sort(
+        key=lambda c: (
+            (c.get("ratings", {}).get(b, {}).get("overall", 0))
+            - (c.get("ratings", {}).get(a, {}).get("overall", 0)),
+            len(c.get("tags", {}).get(a, [])),
+        ),
+        reverse=True,
+    )
+    out = []
+    for c in losses[:3]:
+        meta = prompt_meta(c)
+        a_url = c.get("left_url") if c.get("left_model") == a else c.get("right_url")
+        b_url = c.get("left_url") if c.get("left_model") == b else c.get("right_url")
+        out.append(
+            {
+                "submitted_at": c["submitted_at"],
+                "voice": c["voice"],
+                "language": meta["language"],
+                "category": meta["category"],
+                "text": meta["text"],
+                "winner": b,
+                "loser": a,
+                "loser_tags": c.get("tags", {}).get(a, []),
+                "ratings": c.get("ratings", {}),
+                "model_a_url": a_url,
+                "model_b_url": b_url,
+            }
+        )
+    return out
+
 
 @app.get("/api/dashboard")
 def dashboard():
@@ -112,31 +581,87 @@ def dashboard():
     gap = {k: v["models"][a]["win_rate"] - v["models"][b]["win_rate"] for k, v in cats.items()}
     total = stats(data)
     insight = "No comparisons yet."
-    if data:
+    if data and gap:
         best, worst = max(gap, key=gap.get), min(gap, key=gap.get)
-        insight = (f"{a} wins {total['models'][a]['win_rate']:.0%} of {len(data)} comparisons. "
-                   f"Win-rate gap over {b} is highest on {best} ({gap[best]*100:+.0f} points) "
-                   f"and lowest on {worst} ({gap[worst]*100:+.0f} points).")
-    return {**total, "testers": len({c["tester_id"] for c in data}), "insight": insight,
-            "preliminary": len(data) < 30, "languages": group(data, "language"), "categories": cats,
-            "voices": {v: stats([c for c in data if c["voice"] == v]) for v in {c["voice"] for c in data}},
-            "failures": {m: Counter(t for c in data for t in c["tags"][m]) for m in MODELS},
-            "recent": [{k: c[k] for k in ("submitted_at", "voice", "preferred", "ratings", "tags", "prompts")}
-                       for c in data[:20]]}
+        insight = (
+            f"{a} wins {total['models'][a]['win_rate']:.0%} of {len(data)} comparisons. "
+            f"Win-rate gap over {b} is highest on {best} ({gap[best]*100:+.0f} points) "
+            f"and lowest on {worst} ({gap[worst]*100:+.0f} points)."
+        )
+    return {
+        **total,
+        "testers": len({c["tester_id"] for c in data}),
+        "insight": insight,
+        "preliminary": len(data) < 30,
+        "languages": group(data, "language"),
+        "categories": cats,
+        "voices": {
+            v: stats([c for c in data if c["voice"] == v])
+            for v in sorted({c["voice"] for c in data})
+        },
+        "failures": {m: dict(Counter(t for c in data for t in c.get("tags", {}).get(m, []))) for m in MODELS},
+        "losses": model_a_losses(data, a, b),
+        "recent": [
+            {
+                "submitted_at": c["submitted_at"],
+                "voice": c["voice"],
+                "preferred": c["preferred"],
+                "ratings": c["ratings"],
+                "tags": c["tags"],
+                "prompt": prompt_meta(c),
+            }
+            for c in data[:20]
+        ],
+    }
+
 
 def safe(v):  # stop spreadsheet formula injection
     return "'" + v if isinstance(v, str) and v.startswith(("=", "+", "-", "@")) else v
+
 
 @app.get("/api/export", dependencies=[Depends(admin)])
 def export():
     buf = io.StringIO()
     w = csv.writer(buf)
-    w.writerow(["time", "tester", "language", "category", "voice", "prompt", "preferred", "model",
-                *METRICS, "tags", "note"])
+    w.writerow(
+        [
+            "time",
+            "tester",
+            "language",
+            "category",
+            "voice",
+            "prompt",
+            "preferred",
+            "model",
+            *METRICS,
+            "tags",
+            "note",
+        ]
+    )
     for c in rows():
+        meta = prompt_meta(c)
         for m in MODELS:
-            w.writerow([safe(x) for x in [c["submitted_at"], c["tester_id"], c["prompts"]["language"],
-                        c["prompts"]["category"], c["voice"], c["prompts"]["text"], c["preferred"], m,
-                        *[c["ratings"][m][k] for k in METRICS], json.dumps(c["tags"][m]), c["note"]]])
-    return Response(buf.getvalue(), media_type="text/csv",
-                    headers={"Content-Disposition": "attachment; filename=voxora.csv"})
+            rating = c.get("ratings", {}).get(m, {})
+            w.writerow(
+                [
+                    safe(x)
+                    for x in [
+                        c["submitted_at"],
+                        c["tester_id"],
+                        meta["language"],
+                        meta["category"],
+                        c["voice"],
+                        meta["text"],
+                        c["preferred"],
+                        m,
+                        *[rating.get(k, "") for k in METRICS],
+                        json.dumps(c.get("tags", {}).get(m, [])),
+                        c.get("note", ""),
+                    ]
+                ]
+            )
+    return Response(
+        buf.getvalue(),
+        media_type="text/csv",
+        headers={"Content-Disposition": "attachment; filename=voxora.csv"},
+    )
