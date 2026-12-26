@@ -74,6 +74,10 @@ export type SubmitPayload = {
 export type SubmitResponse = {
   left_model: string;
   right_model: string;
+  left_provider?: "sarvam" | "elevenlabs";
+  right_provider?: "sarvam" | "elevenlabs";
+  left_format?: "wav" | "mp3";
+  right_format?: "wav" | "mp3";
   download_unlocked: boolean;
   left_download_allowed: boolean;
   right_download_allowed: boolean;
@@ -112,6 +116,12 @@ export type WinnerSummary = {
   based_on: "win_rate" | "overall" | "tie";
 };
 
+export type ModelPairSummary = {
+  anchor: string;
+  challenger: string;
+  count: number;
+};
+
 export type LossExample = {
   submitted_at: string;
   voice: string;
@@ -127,6 +137,8 @@ export type LossExample = {
 };
 
 export type DashboardResponse = GroupStats & {
+  active_pair?: { anchor: string; challenger: string };
+  pairs?: ModelPairSummary[];
   testers: number;
   winner?: WinnerSummary | null;
   insight: string;

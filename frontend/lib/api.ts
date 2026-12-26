@@ -113,8 +113,9 @@ export function fetchWallet(testerId: string): Promise<WalletResponse> {
   return request<WalletResponse>(`/api/wallet?tester_id=${encodeURIComponent(testerId)}`);
 }
 
-export function fetchDashboard(): Promise<DashboardResponse> {
-  return request<DashboardResponse>("/api/dashboard");
+export function fetchDashboard(challenger?: string): Promise<DashboardResponse> {
+  const qs = challenger ? `?challenger=${encodeURIComponent(challenger)}` : "";
+  return request<DashboardResponse>(`/api/dashboard${qs}`);
 }
 
 export function resolveDownloadUrl(relativePath: string | null): string | null {

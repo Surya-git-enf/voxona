@@ -26,13 +26,17 @@ export function DashboardView({ onGenerateFree }: DashboardViewProps) {
   const [error, setError] = useState<string | null>(null);
   const [activeAudio, setActiveAudio] = useState("");
   const [listened, setListened] = useState<Record<string, boolean>>({});
+  const [selectedChallenger, setSelectedChallenger] = useState<string | undefined>(undefined);
 
-  async function load() {
+  async function load(challenger?: string) {
     setLoading(true);
     setError(null);
     try {
-      const res = await fetchDashboard();
+      const res = await fetchDashboard(challenger);
       setData(res);
+      if (res.active_pair?.challenger) {
+        setSelectedChallenger(res.active_pair.challenger);
+      }
     } catch (e) {
       setError(e instanceof Error ? e.message : "Could not load dashboard.");
     } finally {
@@ -59,7 +63,7 @@ export function DashboardView({ onGenerateFree }: DashboardViewProps) {
         <div className="flex flex-wrap gap-2">
           <button
             type="button"
-            onClick={load}
+            onClick={() => load(selectedChallenger)}
             className="inline-flex items-center gap-2 rounded-xl bg-[var(--ink)] px-4 py-2.5 text-sm font-medium text-white cursor-pointer"
           >
             <RefreshCw className="h-4 w-4" /> Retry
@@ -77,8 +81,8 @@ export function DashboardView({ onGenerateFree }: DashboardViewProps) {
   }
 
   const modelNames = Object.keys(data.models);
-  const modelA = modelNames[0] || "Model A";
-  const modelB = modelNames[1] || "Model B";
+  const modelA = data.active_pair?.anchor || modelNames[0] || "Model A";
+  const modelB = data.active_pair?.challenger || modelNames[1] || "Model B";
 
   // Fallback client-side leader calculation if backend hasn't redeployed winner yet
   const aWr = data.models[modelA]?.win_rate || 0;
@@ -186,12 +190,42 @@ export function DashboardView({ onGenerateFree }: DashboardViewProps) {
         <button
           type="button"
           id="dashboard-refresh-btn"
-          onClick={load}
+          onClick={() => load(selectedChallenger)}
           className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 py-1.5 text-xs font-medium text-[var(--ink-muted)] hover:border-[var(--border-strong)] cursor-pointer"
         >
           <RefreshCw className="h-3.5 w-3.5" /> Refresh
         </button>
       </div>
+
+      {/* Model pair switcher (keeps comparisons strictly separate) */}
+      {data.pairs && data.pairs.length > 1 && (
+        <div className="flex flex-wrap items-center gap-2" role="tablist" aria-label="Model pairs">
+          {data.pairs.map((p) => {
+            const active = p.challenger === modelB;
+            return (
+              <button
+                key={p.challenger}
+                type="button"
+                role="tab"
+                aria-selected={active}
+                id={`pair-${p.challenger}`}
+                onClick={() => load(p.challenger)}
+                className={[
+                  "rounded-full border px-3 py-1.5 font-mono text-xs transition-colors cursor-pointer",
+                  active
+                    ? "border-[var(--ink)] bg-[var(--ink)] text-white"
+                    : "border-[var(--border)] bg-[var(--surface)] text-[var(--ink-muted)] hover:border-[var(--border-strong)]",
+                ].join(" ")}
+              >
+                {p.anchor} vs {p.challenger}{" "}
+                <span className={active ? "text-white/70" : "text-[var(--ink-soft)]"}>
+                  ({p.count})
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      )}
 
       {/* Voxona × Sarvam AI editorial logo lockup */}
       <div className="space-y-4">

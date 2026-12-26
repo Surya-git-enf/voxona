@@ -10,7 +10,7 @@ type SnowScratchRevealProps = {
 };
 
 /**
- * Interactive snow layer covering a model name on the Reveal screen.
+ * Interactive pure-white snow layer covering a model name on the /reveal screen.
  * Users wipe across it (touch drag on mobile or mouse drag on desktop) to uncover the name.
  */
 export function SnowScratchReveal({ text, id, onRevealed }: SnowScratchRevealProps) {
@@ -40,46 +40,46 @@ export function SnowScratchReveal({ text, id, onRevealed }: SnowScratchRevealPro
     const w = rect.width;
     const h = rect.height;
 
-    // Frosted base snow blanket
+    // Pure warm snow-white blanket (no blue/ice tint)
     const grad = ctx.createLinearGradient(0, 0, 0, h);
     grad.addColorStop(0, "#ffffff");
-    grad.addColorStop(0.55, "#f1f5f9");
-    grad.addColorStop(1, "#e2e8f0");
+    grad.addColorStop(0.65, "#fdfcfa");
+    grad.addColorStop(1, "#f7f4ef");
     ctx.fillStyle = grad;
     ctx.fillRect(0, 0, w, h);
 
-    // Soft snow mounds along top and bottom for plush pile look
-    for (let i = 0; i < 18; i++) {
-      const mx = (i / 17) * w + ((i * 19) % 11) - 5;
+    // Plush white snow mounds along edges for tactile pile texture
+    for (let i = 0; i < 20; i++) {
+      const mx = (i / 19) * w + ((i * 19) % 11) - 5;
       const my = i % 2 === 0 ? 4 + (i % 4) * 2 : h - 4 - (i % 4) * 2;
       const r = 10 + (i % 5) * 4;
-      const mound = ctx.createRadialGradient(mx, my - r * 0.25, 1, mx, my, r);
-      mound.addColorStop(0, "rgba(255,255,255,0.98)");
-      mound.addColorStop(1, "rgba(226,232,240,0.4)");
+      const mound = ctx.createRadialGradient(mx, my - r * 0.2, 1, mx, my, r);
+      mound.addColorStop(0, "#ffffff");
+      mound.addColorStop(1, "rgba(244, 240, 233, 0.55)");
       ctx.fillStyle = mound;
       ctx.beginPath();
       ctx.arc(mx, my, r, 0, Math.PI * 2);
       ctx.fill();
     }
 
-    // Subtle icy sparkles & speckles
-    for (let i = 0; i < 65; i++) {
+    // Fine white powdery specks with delicate warm depth
+    for (let i = 0; i < 70; i++) {
       const sx = ((i * 73) % 97) * (w / 100) + 2;
       const sy = ((i * 41) % 89) * (h / 100) + 2;
       const sr = 1 + (i % 3) * 0.9;
       ctx.fillStyle =
-        i % 3 === 0 ? "rgba(255,255,255,0.95)" : "rgba(148,163,184,0.22)";
+        i % 3 === 0 ? "#ffffff" : "rgba(214, 208, 196, 0.28)";
       ctx.beginPath();
       ctx.arc(sx, sy, sr, 0, Math.PI * 2);
       ctx.fill();
     }
 
-    // Soft hint text drawn onto snow so it wipes away naturally with the snow
-    ctx.fillStyle = "#64748b";
+    // Soft warm-neutral hint text baked into the snow
+    ctx.fillStyle = "#857f73";
     ctx.font = "500 12px system-ui, -apple-system, sans-serif";
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
-    ctx.fillText("❄  Wipe snow to reveal", w / 2, h / 2);
+    ctx.fillText("Wipe snow to reveal", w / 2, h / 2);
   }, [revealed]);
 
   useEffect(() => {
@@ -106,7 +106,7 @@ export function SnowScratchReveal({ text, id, onRevealed }: SnowScratchRevealPro
       const pixels = ctx.getImageData(0, 0, width, height).data;
       let cleared = 0;
       let total = 0;
-      const step = 16; // sample every 4th pixel for speed
+      const step = 16;
       for (let i = 3; i < pixels.length; i += step) {
         total++;
         if (pixels[i] < 120) cleared++;
@@ -115,7 +115,7 @@ export function SnowScratchReveal({ text, id, onRevealed }: SnowScratchRevealPro
         finishReveal();
       }
     } catch {
-      // ignore canvas read errors
+      // ignore readback errors
     }
   }, [finishReveal, revealed]);
 
@@ -166,7 +166,7 @@ export function SnowScratchReveal({ text, id, onRevealed }: SnowScratchRevealPro
       <div
         ref={containerRef}
         id={id}
-        className="relative h-14 w-full overflow-hidden rounded-xl border border-[#dbe4ee] bg-gradient-to-b from-[#f8fafc] to-[#eef2f6] flex items-center justify-center select-none"
+        className="relative h-14 w-full overflow-hidden rounded-xl border border-[var(--border)] bg-[#faf8f4] shadow-[inset_0_1px_2px_rgba(24,23,21,0.04)] flex items-center justify-center select-none"
       >
         <div
           className={[
@@ -213,7 +213,7 @@ export function SnowScratchReveal({ text, id, onRevealed }: SnowScratchRevealPro
       {!revealed && (
         <div className="flex items-center justify-between text-[11px] text-[var(--ink-soft)] px-0.5">
           <span className="inline-flex items-center gap-1">
-            <Snowflake className="h-3 w-3 text-[#64748b]" />
+            <Snowflake className="h-3 w-3 text-[var(--ink-soft)]" />
             Drag across the snow to uncover
           </span>
           <button
