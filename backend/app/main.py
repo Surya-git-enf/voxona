@@ -208,23 +208,47 @@ def _filter_eleven_v3_tag(match: re.Match) -> str:
     return " "
 
 
+# Heal mangled emotion tags produced by naive translators (e.g. "=,happy>" -> "<happy>")
+_CORRUPTED_TAG_PATTERN = re.compile(
+    r"[=,;\s]*(?:<|=|,|\s)+(happy|sad|angry|fear|confused|lust|whisper|shout)\s*>",
+    re.IGNORECASE,
+)
+
+
+def _heal_corrupted_tags(text: str) -> str:
+    def _repl(m: re.Match) -> str:
+        word = m.group(1).lower()
+        return f" <{word}> "
+
+    return _CORRUPTED_TAG_PATTERN.sub(_repl, text)
+
+
+def _normalize_tag_spacing(text: str) -> str:
+    # Ensure a single space after opening/closing angle tags and around sound tags
+    out = re.sub(r"(</?[a-zA-Z]+>)(?=\S)", r"\1 ", text)
+    out = re.sub(r"(?<!\s)(\[[A-Z]+\])", r" \1", out)
+    out = re.sub(r"(\[[A-Z]+\])(?=\S)", r"\1 ", out)
+    out = re.sub(r"\s+([,!?।.])", r"\1", out)
+    return re.sub(r"\s{2,}", " ", out).strip()
+
+
 def prepare_text_for_model(text: str, model: str) -> str:
     """Keep only valid emotion/sound tags for each model; never let any model speak tag words."""
-    # Always remove (shouting) / *laughs* stage directions so no model reads them aloud
-    base = _STAGE_DIRECTION_PATTERN.sub(" ", text)
+    # Heal mangled tags like "=,happy>" and remove (shouting) / *laughs* stage directions
+    base = _STAGE_DIRECTION_PATTERN.sub(" ", _heal_corrupted_tags(text))
     if model == "bulbul:v4-pro":
         cleaned = _TAG_PATTERN.sub(_filter_pro_tag, base)
-        return re.sub(r"\s{2,}", " ", cleaned).strip()
+        return _normalize_tag_spacing(cleaned)
     if model in ("eleven_v3", "eleven_v4"):
         cleaned = _TAG_PATTERN.sub(_filter_eleven_v3_tag, base)
-        return re.sub(r"\s{2,}", " ", cleaned).strip()
+        return _normalize_tag_spacing(cleaned)
     cleaned = _TAG_PATTERN.sub(" ", base)
     return re.sub(r"\s{2,}", " ", cleaned).strip()
 
 
 def has_spoken_words(text: str) -> bool:
     """Prevent sending tag-only text (returns 400 on Bulbul v4 Pro)."""
-    stripped = _STAGE_DIRECTION_PATTERN.sub(" ", text)
+    stripped = _STAGE_DIRECTION_PATTERN.sub(" ", _heal_corrupted_tags(text))
     stripped = _TAG_PATTERN.sub(" ", stripped)
     return bool(stripped.strip())
 
@@ -627,19 +651,22 @@ def _clean_script_output(raw: str, allow_tags: bool, max_chars: int = 420) -> st
         text = re.sub(r"^```[a-zA-Z]*\s*|\s*```$", "", text).strip()
     if len(text) >= 2 and text[0] in ('"', "'", "“") and text[-1] in ('"', "'", "”"):
         text = text[1:-1].strip()
-    if not allow_tags:
-        text = _TAG_PATTERN.sub(" ", text)
-    else:
-        text = prepare_text_for_model(text, "bulbul:v4-pro")
     # Remove choppy ellipses / excessive punctuation that make Bulbul sound robotic
     text = text.replace("...", ",").replace("…", ",")
     text = re.sub(r"[!?]{2,}", "!", text)
     text = re.sub(r",\s*,+", ",", text)
-    text = re.sub(r"\s+([,!?।.])", r"\1", text)
-    text = re.sub(r"\s{2,}", " ", text).strip()
+    if not allow_tags:
+        text = _STAGE_DIRECTION_PATTERN.sub(" ", _heal_corrupted_tags(text))
+        text = _TAG_PATTERN.sub(" ", text)
+        text = re.sub(r"\s+([,!?।.])", r"\1", text)
+        text = re.sub(r"\s{2,}", " ", text).strip()
+    else:
+        text = prepare_text_for_model(text, "bulbul:v4-pro")
     if len(text) > max_chars:
         cut = text[:max_chars].rsplit(" ", 1)[0]
         text = (cut or text[:max_chars]).rstrip(",;:-— ") + "."
+        # Never leave a dangling unclosed tag if truncated
+        text = re.sub(r"</?[a-zA-Z]*$|\[/?[a-zA-Z]*$", "", text).strip()
     return text
 
 
@@ -649,6 +676,30 @@ _VOXONA_ANGLES = [
     "helping creators and developers pick the most natural voice for reels, ads, and voice apps before downloading the audio",
     "comparing how naturally two voice models handle everyday speech, clear pauses, and pronunciation",
     "turning a single line of text into studio-clear Indian speech in seconds, picking your favorite take, and saving it free",
+]
+
+# Emotion-matched direction recipes so tags always fit the sentence meaning
+_VOXONA_TAG_MOODS = [
+    (
+        "warm and upbeat — start with `<happy> ` and use NO sound tag",
+        "`<happy> Hear two voices read your line side by side on Voxona, pick the human take, and download it free.`",
+    ),
+    (
+        "playful and amused — start with `<happy> ` and optionally place `[LAUGH]` ONLY after a lighthearted phrase (NEVER `[SIGH]`)",
+        "`<happy> Stop guessing which AI voice sounds human! [LAUGH] Test both side by side on Voxona and save the winner.`",
+    ),
+    (
+        "friendly insider tip — start with `<whisper> ` for a soft, intriguing opening, no sound tag",
+        "`<whisper> Little creator tip, compare two voices blind on Voxona before you publish your next reel.`",
+    ),
+    (
+        "relatable curiosity turning upbeat — start with `<confused> ` for a quick question, then `<happy> ` for the answer, no `[SIGH]`",
+        "`<confused> Why do so many AI voices still sound flat? <happy> Try Voxona and hear the difference in seconds.`",
+    ),
+    (
+        "mild tiredness turning relieved — start with `[SIGH] ` or `<sad> ` ONLY on the tired opening, close `</sad>` if used, then switch to `<happy> `",
+        "`<sad> Tired of wasting takes on robotic voices?</sad> <happy> Compare two takes free on Voxona and download the best.`",
+    ),
 ]
 
 
@@ -661,44 +712,59 @@ def write_or_refine_script(req: ScriptRequest, request: Request):
     if req.mode == "refine" and len(raw_text) < 2:
         raise HTTPException(400, "Enter some text first to refine it.")
 
-    tag_rule = (
-        "You may include at most 1 emotion tag placed before a sentence and 1 sound tag at a pause, "
-        "using ONLY the 12 official English Bulbul v4 Pro tags — emotion tags: "
-        "<happy>, <sad>, <angry>, <fear>, <confused>, <lust>, <whisper>, <shout> (optional close e.g. </sad>); "
-        "sound tags (never closed): [LAUGH], [CRY], [SIGH], [COUGH]. "
-        "Never invent other tags like <warm>, <excited>, or [YAWN], because they are read aloud."
-        if USES_PRO_TAGS
-        else (
-            "Do NOT include ANY bracket tags, angle tags, emojis, ALL-CAPS words, '...', '—', or '?!'. "
+    mood_instruction, mood_example = random.choice(_VOXONA_TAG_MOODS)
+    if USES_PRO_TAGS:
+        tag_rule_gen = (
+            "TAG RULES (strict — Bulbul v4 Pro): "
+            "Use ONLY these 12 English tags regardless of output language: "
+            "emotions `<happy>`, `<sad>`, `<angry>`, `<fear>`, `<confused>`, `<lust>`, `<whisper>`, `<shout>` (optional close e.g. `</sad>`); "
+            "sounds `[LAUGH]`, `[CRY]`, `[SIGH]`, `[COUGH]` (never closed). "
+            "ALWAYS write tags in English (never translate them), ALWAYS put a space after each tag (e.g. `<happy> Voxona...`). "
+            "NEVER invent tags like `<excited>`, `<warm>`, `(shouting)`, or `[YAWN]`. "
+            "CRITICAL: match every tag to the real emotion of the words — NEVER put `[SIGH]`, `[CRY]`, or `[COUGH]` in a cheerful or promotional line. "
+            f"For THIS line use: {mood_instruction}. "
+            f"Style example (translate vibe, do not copy verbatim): {mood_example}"
+        )
+        tag_rule_refine = (
+            "TAG RULES (strict — Bulbul v4 Pro): "
+            "PRESERVE valid official English Pro tags (`<happy>`, `<sad>`, `<angry>`, `<fear>`, `<confused>`, `<lust>`, `<whisper>`, `<shout>`, `</sad>`, `[LAUGH]`, `[CRY]`, `[SIGH]`, `[COUGH]`) in English with a space after each tag. "
+            "Fix any broken tag syntax (e.g. `=,happy>` -> `<happy>`). "
+            "Remove ONLY unsupported/invalid tags (e.g. `<excited>`, `<warm>`, `[YAWN]`, `[/LAUGH]`, `(shouting)`, `*laughs*`). "
+            "If the user's text has no tags, add at most 1 fitting emotion tag at the start that matches the exact meaning — NEVER add `[SIGH]`, `[CRY]`, or `[COUGH]` unless the sentence is genuinely tired, sad, or ill."
+        )
+    else:
+        plain_rule = (
+            "Do NOT include ANY bracket tags, angle tags, parenthetical cues, emojis, ALL-CAPS words, '...', '—', or '?!'. "
             "Use ONLY clean natural punctuation: commas for short breaths and periods (or । for Hindi/Marathi/Bengali/Punjabi/Odia) "
             "between short sentences. That makes text-to-speech sound warm and human instead of choppy or robotic."
         )
-    )
+        tag_rule_gen = plain_rule
+        tag_rule_refine = plain_rule
 
     if req.mode == "generate":
         angle = random.choice(_VOXONA_ANGLES)
         system_msg = (
-            f"You write ultra-clean, natural spoken voice-over lines about Voxona, an AI voice lab with Sarvam AI. "
-            f"Language: {lang_name}. Write Indic words strictly in native {lang_name} script (keep English words like Voxona, audio, download, voice in Latin letters only where natural). "
-            f"STRICT LENGTH: 1 to 2 short sentences that take 8 to 15 seconds to speak aloud (roughly 95 to 165 characters). "
-            f"Tone: warm, calm, clear, confident, and human — like a real studio narrator or friendly creator. NO slang spam, NO holidays/Christmas/New Year, NO exaggerated hype. "
-            f"{tag_rule} "
+            f"You write crisp, natural spoken voice-over lines about Voxona, an AI voice lab with Sarvam AI. "
+            f"Output language: {lang_name}. Write Indic words strictly in native {lang_name} script (keep English words like Voxona, audio, download, voice in Latin letters only where natural). "
+            f"STRICT LENGTH: 1 to 2 short sentences that take 8 to 15 seconds to speak aloud (roughly 95 to 175 characters excluding tags). "
+            f"Tone: warm, clear, natural, and human — like a real studio creator. NO slang spam, NO holidays/Christmas/New Year, NO exaggerated hype. "
+            f"{tag_rule_gen} "
             f"Return ONLY the spoken line with zero quotes, labels, or explanations."
         )
         user_msg = f"Write one crisp 12-second {lang_name} voice line about Voxona focusing on: {angle}."
         temp = 0.7
-        out_cap = 280
+        out_cap = 300
     else:
         system_msg = (
             f"You are a voice-over prompt editor preparing {lang_name} text for Sarvam Bulbul text-to-speech so it sounds warm, natural, and human — never robotic. "
             f"Keep the user's exact meaning and language (native {lang_name} script for Indic words, Latin script for English words). "
-            f"Fix run-on sentences, remove robotic filler, strip any bracket/angle cues or emojis, replace choppy '...' or '!!!' with clean commas and short sentences, and keep it concise (ideally under 15 seconds spoken). "
-            f"{tag_rule} "
+            f"Fix run-on sentences, remove robotic filler and emojis, replace choppy '...' or '!!!' with clean commas and short sentences, and keep it concise (ideally under 15 seconds spoken). "
+            f"{tag_rule_refine} "
             f"Return ONLY the refined spoken text with zero quotes or explanations."
         )
         user_msg = f"Refine this text so it sounds like a real human speaking:\n{raw_text}"
-        temp = 0.45
-        out_cap = 420
+        temp = 0.4
+        out_cap = 450
 
     sarvam = get_sarvam_client()
     if sarvam is None:
@@ -719,7 +785,7 @@ def write_or_refine_script(req: ScriptRequest, request: Request):
                 {"role": "user", "content": user_msg},
             ],
             temperature=temp,
-            max_tokens=160 if req.mode == "generate" else 220,
+            max_tokens=180 if req.mode == "generate" else 240,
             request_options={"timeout_in_seconds": 25},
         )
         content = resp.choices[0].message.content or ""
@@ -743,12 +809,35 @@ def write_or_refine_script(req: ScriptRequest, request: Request):
         raise HTTPException(502, f"Could not refine script right now: {e}") from e
 
 
+def _split_tags_and_text(raw: str) -> list[tuple[str, str]]:
+    """Split input into ('tag', valid_english_tag) and ('text', spoken_chunk) segments."""
+    healed = _STAGE_DIRECTION_PATTERN.sub(" ", _heal_corrupted_tags(raw))
+    parts: list[tuple[str, str]] = []
+    pos = 0
+    for m in _TAG_PATTERN.finditer(healed):
+        if m.start() > pos:
+            chunk = healed[pos : m.start()].strip()
+            if chunk:
+                parts.append(("text", chunk))
+        filtered = _filter_pro_tag(m).strip()
+        if filtered:
+            parts.append(("tag", filtered))
+        pos = m.end()
+    if pos < len(healed):
+        chunk = healed[pos:].strip()
+        if chunk:
+            parts.append(("text", chunk))
+    return parts
+
+
 @app.post("/api/translate")
 def translate_text(req: TranslateRequest, request: Request):
     check_rate_limit(f"translate:{client_ip(request)}", 20)
     raw = req.text.strip()
     if not raw:
         raise HTTPException(400, "Enter some text first to translate.")
+    if not has_spoken_words(raw):
+        raise HTTPException(400, "Add spoken words along with any emotion or sound tags before translating.")
 
     sarvam = get_sarvam_client()
     if sarvam is None:
@@ -757,28 +846,50 @@ def translate_text(req: TranslateRequest, request: Request):
     src = "auto" if req.source_language == "auto" else f"{req.source_language}-IN"
     dst = f"{req.target_language}-IN"
 
-    kwargs: dict = {
-        "input": raw,
-        "source_language_code": src,
-        "target_language_code": dst,
-        "model": TRANSLATE_MODEL,
-        "mode": "modern-colloquial",
-        "request_options": {"timeout_in_seconds": 25},
-    }
-    if req.speaker_gender in ("Male", "Female"):
-        kwargs["speaker_gender"] = req.speaker_gender
-    if req.target_language != "en":
-        kwargs["output_script"] = "spoken-form-in-native"
+    segments = _split_tags_and_text(raw)
+    text_indices = [i for i, (kind, _) in enumerate(segments) if kind == "text"]
+    if not text_indices:
+        raise HTTPException(400, "Add spoken words along with any emotion or sound tags before translating.")
+    if len(text_indices) > 6:
+        # Collapse extra inline splits by keeping only the first 6 spoken chunks
+        raise HTTPException(400, "Too many separate tagged sections — please keep to 6 or fewer.")
 
+    detected_src = src
+    out_parts: list[str] = []
     try:
-        resp = sarvam.text.translate(**kwargs)
-        translated = (resp.translated_text or "").strip()
-        if not translated:
-            raise ValueError("Empty translation returned")
+        for kind, val in segments:
+            if kind == "tag":
+                out_parts.append(val)
+                continue
+            kwargs: dict = {
+                "input": val,
+                "source_language_code": src,
+                "target_language_code": dst,
+                "model": TRANSLATE_MODEL,
+                "mode": "modern-colloquial",
+                "request_options": {"timeout_in_seconds": 25},
+            }
+            if req.speaker_gender in ("Male", "Female"):
+                kwargs["speaker_gender"] = req.speaker_gender
+            if req.target_language != "en":
+                kwargs["output_script"] = "spoken-form-in-native"
+
+            resp = sarvam.text.translate(**kwargs)
+            piece = (resp.translated_text or "").strip()
+            if not piece:
+                raise ValueError("Empty translation returned")
+            detected_src = getattr(resp, "source_language_code", detected_src)
+            out_parts.append(piece)
+
+        translated = _normalize_tag_spacing(" ".join(out_parts))
+        if len(translated) > MAX_GEN_CHARS:
+            translated = translated[:MAX_GEN_CHARS]
+            translated = re.sub(r"</?[a-zA-Z]*$|\[/?[a-zA-Z]*$", "", translated).strip()
+
         return {
-            "text": translated[:MAX_GEN_CHARS],
+            "text": translated,
             "model": TRANSLATE_MODEL,
-            "source_language_code": getattr(resp, "source_language_code", src),
+            "source_language_code": detected_src,
             "target_language_code": dst,
         }
     except Exception as e:

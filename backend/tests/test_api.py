@@ -734,8 +734,28 @@ def test_translate_mayura(reset_state):
     assert r_en.status_code == 200
     assert "output_script" not in fake_sarvam.translate_calls[-1]
 
-    # Empty text rejected
+    # Empty & tag-only text rejected
     assert client.post("/api/translate", json={"text": "   ", "target_language": "te"}).status_code == 400
+    assert client.post("/api/translate", json={"text": "<happy> [LAUGH]", "target_language": "te"}).status_code == 400
+
+    # Tags are NEVER sent to mayura:v1; mangled "=,happy>" is healed to "<happy>"
+    fake_sarvam.translate_calls.clear()
+    rt = client.post(
+        "/api/translate",
+        json={
+            "text": "=,happy>You came back! [LAUGH] I knew you would.",
+            "target_language": "te",
+            "speaker_gender": "Female",
+        },
+    )
+    assert rt.status_code == 200
+    sent_inputs = [c["input"] for c in fake_sarvam.translate_calls]
+    assert sent_inputs == ["You came back!", "I knew you would."]
+    assert all("<" not in s and "[" not in s and "happy" not in s.lower() for s in sent_inputs)
+    out_text = rt.json()["text"]
+    assert out_text.startswith("<happy> ")
+    assert " [LAUGH] " in out_text
+    assert "=,happy>" not in out_text
 
 
 def test_bulbul_v4_pro_guards_and_fallback(reset_state, monkeypatch):
