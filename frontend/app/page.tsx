@@ -25,6 +25,7 @@ import {
   fetchVoices,
   fetchWallet,
   generateCustomPair,
+  requestScript,
   resolveDownloadUrl,
   saveProfile,
   submitEvaluation,
@@ -40,7 +41,7 @@ import {
   FALLBACK_LANGUAGES,
   METRIC_META,
   SAMPLE_SCRIPTS,
-  refineScriptWithTags,
+  refineScriptLocally,
   type FailureTag,
   type LanguageInfo,
   type MetricKey,
@@ -94,6 +95,8 @@ export default function HomePage() {
   // Choose state
   const [customText, setCustomText] = useState("");
   const [busy, setBusy] = useState(false);
+  const [scriptBusy, setScriptBusy] = useState<"generate" | "refine" | null>(null);
+  const [scriptModelLabel, setScriptModelLabel] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [benchmarkDoneMsg, setBenchmarkDoneMsg] = useState<string | null>(null);
 
@@ -230,12 +233,46 @@ export default function HomePage() {
     setBenchmarkDoneMsg(null);
   }
 
-  function handleSampleOrRefine() {
+  async function handleGenerateSample() {
     setError(null);
-    if (!customText.trim()) {
+    setScriptBusy("generate");
+    try {
+      const res = await requestScript({ language, mode: "generate", vibe: "seasonal" });
+      setCustomText(res.text);
+      setScriptModelLabel(
+        res.model === "sarvam-105b-conversations"
+          ? "Written by Sarvam 105B Conversations"
+          : "Seasonal script loaded"
+      );
+    } catch {
       setCustomText(SAMPLE_SCRIPTS[language] || SAMPLE_SCRIPTS.hi);
-    } else {
-      setCustomText(refineScriptWithTags(customText, MAX_CHARS));
+      setScriptModelLabel("Seasonal script loaded");
+    } finally {
+      setScriptBusy(null);
+    }
+  }
+
+  async function handleRefineText() {
+    const trimmed = customText.trim();
+    if (!trimmed) {
+      await handleGenerateSample();
+      return;
+    }
+    setError(null);
+    setScriptBusy("refine");
+    try {
+      const res = await requestScript({ language, mode: "refine", text: trimmed });
+      setCustomText(res.text);
+      setScriptModelLabel(
+        res.model === "sarvam-105b-conversations"
+          ? "Refined by Sarvam 105B Conversations"
+          : "Refined with natural punctuation"
+      );
+    } catch {
+      setCustomText(refineScriptLocally(trimmed, MAX_CHARS));
+      setScriptModelLabel("Refined with natural punctuation");
+    } finally {
+      setScriptBusy(null);
     }
   }
 
@@ -776,26 +813,53 @@ export default function HomePage() {
               onSubmit={handleGenerateCustom}
               className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-5 space-y-4"
             >
-              <div className="flex items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
                 <label htmlFor="custom-script" className="text-sm font-semibold text-[var(--ink)]">
                   Your script
                 </label>
-                <button
-                  type="button"
-                  id="sample-or-refine-btn"
-                  onClick={handleSampleOrRefine}
-                  className="inline-flex items-center gap-1.5 rounded-full bg-[var(--accent-soft)] px-3 py-1 text-xs font-semibold text-[var(--accent)] hover:bg-[var(--accent)] hover:text-white transition-colors cursor-pointer"
-                >
-                  {hasCustomInput ? (
-                    <>
-                      <Wand2 className="h-3.5 w-3.5" /> Refine text
-                    </>
-                  ) : (
-                    <>
-                      <Sparkles className="h-3.5 w-3.5" /> Try sample
-                    </>
+                <div className="flex items-center gap-1.5">
+                  {hasCustomInput && (
+                    <button
+                      type="button"
+                      id="new-script-btn"
+                      disabled={scriptBusy !== null}
+                      onClick={handleGenerateSample}
+                      className="inline-flex items-center gap-1 rounded-full border border-[var(--border)] bg-[var(--bg)] px-2.5 py-1 text-xs font-medium text-[var(--ink-muted)] hover:border-[var(--border-strong)] disabled:opacity-50 transition-colors cursor-pointer"
+                    >
+                      {scriptBusy === "generate" ? (
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      ) : (
+                        <Sparkles className="h-3.5 w-3.5" />
+                      )}
+                      New
+                    </button>
                   )}
-                </button>
+                  <button
+                    type="button"
+                    id="sample-or-refine-btn"
+                    disabled={scriptBusy !== null}
+                    onClick={handleRefineText}
+                    className="inline-flex items-center gap-1.5 rounded-full bg-[var(--accent-soft)] px-3 py-1 text-xs font-semibold text-[var(--accent)] hover:bg-[var(--accent)] hover:text-white disabled:opacity-50 transition-colors cursor-pointer"
+                  >
+                    {scriptBusy === "refine" ? (
+                      <>
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" /> Refining…
+                      </>
+                    ) : scriptBusy === "generate" && !hasCustomInput ? (
+                      <>
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" /> Writing…
+                      </>
+                    ) : hasCustomInput ? (
+                      <>
+                        <Wand2 className="h-3.5 w-3.5" /> Refine text
+                      </>
+                    ) : (
+                      <>
+                        <Sparkles className="h-3.5 w-3.5" /> Try sample
+                      </>
+                    )}
+                  </button>
+                </div>
               </div>
 
               <textarea
@@ -803,16 +867,21 @@ export default function HomePage() {
                 rows={5}
                 maxLength={MAX_CHARS}
                 value={customText}
-                onChange={(e) => setCustomText(e.target.value)}
-                placeholder={`Write in native ${currentLang?.name || ""} script for the best tone, or tap Try sample for a seasonal New Year prompt…`}
+                onChange={(e) => {
+                  setCustomText(e.target.value);
+                  if (scriptModelLabel) setScriptModelLabel(null);
+                }}
+                placeholder={`Write in native ${currentLang?.name || ""} script, or tap Try sample for a fresh seasonal New Year script…`}
                 className="w-full resize-none rounded-xl border border-[var(--border)] bg-[var(--bg)] p-3.5 text-base text-[var(--ink)] placeholder:text-[var(--ink-soft)] leading-relaxed"
               />
 
               <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-[var(--ink-soft)]">
                 <span>
-                  {remainingToday !== null
-                    ? `${remainingToday} custom pairs left today`
-                    : "Tags like <happy> & [LAUGH] run on v4 Pro and auto-strip on Flash/v3."}
+                  {scriptModelLabel
+                    ? scriptModelLabel
+                    : remainingToday !== null
+                      ? `${remainingToday} custom pairs left today`
+                      : "Script writer: Sarvam 105B Conversations · punctuation-tuned for natural speech"}
                 </span>
                 <span className="font-mono tabular-nums">
                   {customText.length}/{MAX_CHARS}

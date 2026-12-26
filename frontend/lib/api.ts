@@ -97,3 +97,22 @@ export function resolveDownloadUrl(relativePath: string | null): string | null {
   if (relativePath.startsWith("http")) return relativePath;
   return `${API_BASE}${relativePath}`;
 }
+
+export type ScriptResponse = {
+  text: string;
+  model: string;
+  mode: "generate" | "refine";
+  tags_used: boolean;
+};
+
+export function requestScript(payload: {
+  language: string;
+  mode: "generate" | "refine";
+  text?: string;
+  vibe?: "seasonal" | "genz" | "ad" | "story" | "funny";
+}): Promise<ScriptResponse> {
+  return request<ScriptResponse>("/api/script", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
