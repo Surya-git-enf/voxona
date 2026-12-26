@@ -601,3 +601,86 @@ def test_public_config_and_voice_settings(reset_state):
         assert kw["temperature"] == 0.45
         assert kw["speech_sample_rate"] == 24000
         assert kw["enable_preprocessing"] is False
+
+
+def test_elevenlabs_routing_and_dashboard_pairs(reset_state, monkeypatch):
+    fake_db, _ = reset_state
+    client = TestClient(main_mod.app)
+
+    monkeypatch.setattr(main_mod, "get_elevenlabs_api_key", lambda: "el-test-key")
+    monkeypatch.setattr(main_mod, "CHALLENGER_MODELS", ["eleven_v3"])
+    main_mod._EL_VOICE_CACHE.clear()
+
+    el_posts = []
+
+    def fake_el_get(url, headers=None, timeout=20.0):
+        if "api.elevenlabs.io/v1/voices" in url:
+            return SimpleNamespace(
+                status_code=200,
+                json=lambda: {
+                    "voices": [
+                        {"voice_id": "v-fem-1", "labels": {"gender": "female"}},
+                        {"voice_id": "v-male-1", "labels": {"gender": "male"}},
+                    ]
+                },
+                text="",
+            )
+        name = url.rsplit("/", 1)[-1]
+        data = fake_db.blobs.get(name)
+        if data is None:
+            return SimpleNamespace(status_code=404, content=b"")
+        return SimpleNamespace(status_code=200, content=data)
+
+    def fake_el_post(url, params=None, headers=None, json=None, timeout=45.0):
+        el_posts.append({"url": url, "params": params, "json": json})
+        return SimpleNamespace(status_code=200, content=b"ID3fakemp3audio", text="")
+
+    monkeypatch.setattr(main_mod.httpx, "get", fake_el_get)
+    monkeypatch.setattr(main_mod.httpx, "post", fake_el_post)
+
+    tid = str(uuid.uuid4())
+    g = client.post(
+        "/api/generate",
+        json={
+            "tester_id": tid,
+            "language": "hi",
+            "voice": "ritu-hi",
+            "text": "नमस्ते Voxona",
+            "pace": 1.1,
+        },
+    )
+    assert g.status_code == 200
+    body = g.json()
+    assert len(el_posts) == 1
+    assert el_posts[0]["url"].endswith("/v-fem-1")
+    assert el_posts[0]["json"]["model_id"] == "eleven_v3"
+    assert el_posts[0]["params"]["output_format"] == "mp3_44100_128"
+    assert body["left_url"].endswith(".mp3") or body["right_url"].endswith(".mp3")
+
+    cid = body["comparison_id"]
+    sub = client.post(
+        "/api/submit",
+        json={
+            "comparison_id": cid,
+            "tester_id": tid,
+            "preferred": "left",
+            "left": sample_rating(5),
+            "right": sample_rating(3),
+        },
+    )
+    assert sub.status_code == 200
+    sbody = sub.json()
+    el_side = "left" if sbody["left_model"] == "eleven_v3" else "right"
+    assert sbody[f"{el_side}_provider"] == "elevenlabs"
+    assert sbody[f"{el_side}_format"] == "mp3"
+
+    dl = client.get(f"/api/download/{cid}/{el_side}", params={"tester_id": tid})
+    assert dl.status_code == 200
+    assert "audio/mpeg" in dl.headers["content-type"]
+    assert ".mp3" in dl.headers["content-disposition"]
+
+    # Dashboard shows separate pair entry without mixing v3 and eleven_v3
+    dash = client.get("/api/dashboard", params={"challenger": "eleven_v3"}).json()
+    assert dash["active_pair"] == {"anchor": "bulbul:v4-flash", "challenger": "eleven_v3"}
+    assert dash["count"] == 1
+    assert any(p["challenger"] == "eleven_v3" and p["count"] == 1 for p in dash["pairs"])

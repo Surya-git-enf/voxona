@@ -24,6 +24,8 @@ from .db import (
     ANCHOR_MODEL,
     CHALLENGER_MODELS,
     CREDITS_PER_EVAL,
+    ELEVENLABS_VOICE_FEMALE,
+    ELEVENLABS_VOICE_MALE,
     GLOBAL_DAILY_GEN_LIMIT,
     MAX_GEN_CHARS,
     MODELS,
@@ -38,7 +40,9 @@ from .db import (
     USER_DAILY_GEN_LIMIT,
     USES_PRO_TAGS,
     db,
+    get_elevenlabs_api_key,
     get_sarvam_client,
+    is_elevenlabs_model,
 )
 
 app = FastAPI(title="Voxona API")
@@ -104,8 +108,8 @@ _TAG_PATTERN = re.compile(r"<[a-zA-Z_ -]{1,24}>|\[[a-zA-Z_ -]{1,24}\]")
 
 
 def prepare_text_for_model(text: str, model: str) -> str:
-    """Keep emotion/sound tags for bulbul:v4-pro; strip them for v4-flash/v3 so they aren't read aloud."""
-    if model == "bulbul:v4-pro":
+    """Keep emotion/sound tags for bulbul:v4-pro and eleven_v3/v4; strip them for other models."""
+    if model in ("bulbul:v4-pro", "eleven_v3", "eleven_v4"):
         return text.strip()
     cleaned = _TAG_PATTERN.sub(" ", text)
     return re.sub(r"\s{2,}", " ", cleaned).strip()
@@ -265,6 +269,88 @@ def _synth_tts(
         kwargs["temperature"] = temperature if temperature is not None else TTS_TEMPERATURE
     r = sarvam.text_to_speech.convert(**kwargs)
     return base64.b64decode(r.audios[0])
+
+
+_EL_VOICE_CACHE: dict[str, str] = {}
+_EL_CACHE_LOCK = threading.Lock()
+
+
+def _resolve_elevenlabs_voice(api_key: str, gender: str) -> str:
+    """Resolve an ElevenLabs voice ID from env override or GET /v1/voices (safe for new accounts)."""
+    target = (gender or "female").lower()
+    env_override = ELEVENLABS_VOICE_MALE if target == "male" else ELEVENLABS_VOICE_FEMALE
+    if env_override:
+        return env_override
+
+    with _EL_CACHE_LOCK:
+        if target in _EL_VOICE_CACHE:
+            return _EL_VOICE_CACHE[target]
+
+    resp = httpx.get(
+        "https://api.elevenlabs.io/v1/voices",
+        headers={"xi-api-key": api_key},
+        timeout=20.0,
+    )
+    if resp.status_code != 200:
+        raise RuntimeError(f"ElevenLabs voices lookup failed ({resp.status_code}): {resp.text[:200]}")
+
+    voices_list = resp.json().get("voices") or []
+    if not voices_list:
+        raise RuntimeError("No voices available on this ElevenLabs account")
+
+    matched = next(
+        (v for v in voices_list if str((v.get("labels") or {}).get("gender", "")).lower() == target),
+        voices_list[0],
+    )
+    voice_id = matched["voice_id"]
+    with _EL_CACHE_LOCK:
+        _EL_VOICE_CACHE[target] = voice_id
+    return voice_id
+
+
+def _synth_elevenlabs(
+    api_key: str,
+    text: str,
+    language: str,
+    model: str,
+    gender: str,
+    *,
+    pace: float | None = None,
+    temperature: float | None = None,
+) -> bytes:
+    """Synthesize speech via ElevenLabs REST API (mp3_44100_128 works on Free & paid tiers)."""
+    voice_id = _resolve_elevenlabs_voice(api_key, gender)
+    prepared = prepare_text_for_model(text, model)
+
+    speed_val = pace if pace is not None else TTS_PACE
+    speed_clamped = max(0.7, min(1.2, float(speed_val)))
+    temp_val = temperature if temperature is not None else TTS_TEMPERATURE
+    # Lower temperature => higher stability in ElevenLabs
+    stability = round(max(0.0, min(1.0, 1.0 - float(temp_val) * 0.65)), 2)
+
+    payload: dict = {
+        "text": prepared or text,
+        "model_id": model,
+        "voice_settings": {
+            "stability": stability,
+            "similarity_boost": 0.75,
+            "speed": speed_clamped,
+        },
+    }
+    # ElevenLabs Multilingual v2 rejects language_code
+    if model != "eleven_multilingual_v2":
+        payload["language_code"] = "or" if language == "od" else language
+
+    resp = httpx.post(
+        f"https://api.elevenlabs.io/v1/text-to-speech/{voice_id}",
+        params={"output_format": "mp3_44100_128"},
+        headers={"xi-api-key": api_key, "Content-Type": "application/json"},
+        json=payload,
+        timeout=45.0,
+    )
+    if resp.status_code != 200:
+        raise RuntimeError(f"ElevenLabs TTS failed ({resp.status_code}): {resp.text[:240]}")
+    return resp.content
 
 
 @app.get("/health")
@@ -518,13 +604,20 @@ def generate_custom(req: GenerateRequest, request: Request):
         raise HTTPException(400, "Unknown voice for this language")
     challenger = random.choice(CHALLENGER_MODELS)
     pair = [ANCHOR_MODEL, challenger]
-    for m in pair:
-        if not v.get(m):
-            raise HTTPException(503, f"Speaker not configured for {m} on voice {req.voice}")
 
-    sarvam = get_sarvam_client()
-    if sarvam is None:
+    el_key = get_elevenlabs_api_key()
+    need_sarvam = any(not is_elevenlabs_model(m) for m in pair)
+    need_el = any(is_elevenlabs_model(m) for m in pair)
+
+    sarvam = get_sarvam_client() if need_sarvam else None
+    if need_sarvam and sarvam is None:
         raise HTTPException(503, "Live generation is not enabled on this server")
+    if need_el and not el_key:
+        raise HTTPException(503, "ElevenLabs API key is not configured on this server")
+
+    for m in pair:
+        if not is_elevenlabs_model(m) and not v.get(m):
+            raise HTTPException(503, f"Speaker not configured for {m} on voice {req.voice}")
 
     since = (datetime.now(timezone.utc) - timedelta(hours=24)).isoformat()
     user_jobs = (
@@ -563,17 +656,34 @@ def generate_custom(req: GenerateRequest, request: Request):
         "sample_rate": req.sample_rate,
         "enable_preprocessing": req.enable_preprocessing,
     }
+    gender = v.get("gender", "female")
+
+    def _run_model(model_id: str) -> tuple[bytes, str, str]:
+        if is_elevenlabs_model(model_id):
+            data = _synth_elevenlabs(
+                el_key,
+                text,
+                req.language,
+                model_id,
+                gender,
+                pace=req.pace,
+                temperature=req.temperature,
+            )
+            return data, "mp3", "audio/mpeg"
+        data = _synth_tts(sarvam, text, req.language, model_id, v[model_id], **synth_opts)
+        return data, "wav", "audio/wav"
+
     try:
-        left_audio = _synth_tts(sarvam, text, req.language, left, v[left], **synth_opts)
-        right_audio = _synth_tts(sarvam, text, req.language, right, v[right], **synth_opts)
+        left_audio, left_ext, left_ct = _run_model(left)
+        right_audio, right_ext, right_ct = _run_model(right)
     except Exception as e:
         raise HTTPException(502, f"Voice synthesis failed: {e}") from e
 
     # Random UUID filenames keep model identity hidden before submit
-    left_name = f"{uuid.uuid4()}.wav"
-    right_name = f"{uuid.uuid4()}.wav"
-    db.storage.from_("audio").upload(left_name, left_audio, {"content-type": "audio/wav"})
-    db.storage.from_("audio").upload(right_name, right_audio, {"content-type": "audio/wav"})
+    left_name = f"{uuid.uuid4()}.{left_ext}"
+    right_name = f"{uuid.uuid4()}.{right_ext}"
+    db.storage.from_("audio").upload(left_name, left_audio, {"content-type": left_ct})
+    db.storage.from_("audio").upload(right_name, right_audio, {"content-type": right_ct})
     left_url = db.storage.from_("audio").get_public_url(left_name)
     right_url = db.storage.from_("audio").get_public_url(right_name)
 
@@ -673,10 +783,16 @@ def submit(s: Submit, request: Request):
     balance, _ = wallet_balance(str(s.tester_id))
     left_dl_ok = is_download_allowed(l)
     right_dl_ok = is_download_allowed(r)
+    left_fmt = "mp3" if is_elevenlabs_model(l) else "wav"
+    right_fmt = "mp3" if is_elevenlabs_model(r) else "wav"
 
     return {
         "left_model": l,
         "right_model": r,
+        "left_provider": "elevenlabs" if is_elevenlabs_model(l) else "sarvam",
+        "right_provider": "elevenlabs" if is_elevenlabs_model(r) else "sarvam",
+        "left_format": left_fmt,
+        "right_format": right_fmt,
         "download_unlocked": left_dl_ok or right_dl_ok,
         "left_download_allowed": left_dl_ok,
         "right_download_allowed": right_dl_ok,
@@ -717,7 +833,7 @@ def download_clip(
     if not is_download_allowed(model):
         raise HTTPException(403, f"Download is disabled for {model} under preview terms")
 
-    url = c.get("left_url") if side == "left" else c.get("right_url")
+    url = c.get("left_url") if side == "left" else c["right_url"]
     if not url and c.get("prompt_id"):
         clip = (
             db.table("clips")
@@ -738,10 +854,13 @@ def download_clip(
     if resp.status_code != 200:
         raise HTTPException(502, "Failed to fetch audio file from storage")
 
-    filename = f"voxona-{side}.wav"
+    is_mp3 = url.lower().split("?", 1)[0].endswith(".mp3") or is_elevenlabs_model(model)
+    ext = "mp3" if is_mp3 else "wav"
+    media = "audio/mpeg" if is_mp3 else "audio/wav"
+    filename = f"voxona-{side}.{ext}"
     return Response(
         content=resp.content,
-        media_type="audio/wav",
+        media_type=media,
         headers={"Content-Disposition": f'attachment; filename="{filename}"'},
     )
 
@@ -759,8 +878,8 @@ def wallet(tester_id: UUID, request: Request):
     }
 
 
-def rows() -> list[dict]:
-    data = (
+def all_submitted_rows() -> list[dict]:
+    return (
         db.table("comparisons")
         .select("*, prompts(language, category, text)")
         .not_.is_("submitted_at", "null")
@@ -769,17 +888,22 @@ def rows() -> list[dict]:
         .execute()
         .data
     )
-    return [c for c in data if {c["left_model"], c["right_model"]} == set(MODELS)]
 
 
-def stats(data: list[dict]) -> dict:
+def rows(pair: tuple[str, str] | None = None) -> list[dict]:
+    target = set(pair or MODELS)
+    return [c for c in all_submitted_rows() if {c["left_model"], c["right_model"]} == target]
+
+
+def stats(data: list[dict], pair: tuple[str, str] | None = None) -> dict:
+    models_pair = list(pair or MODELS)
     n = len(data)
     out = {
         "count": n,
         "no_preference": sum(c["preferred"] == "none" for c in data) / n if n else 0,
         "models": {},
     }
-    for m in MODELS:
+    for m in models_pair:
         model_stats = {"win_rate": sum(c["preferred"] == m for c in data) / n if n else 0}
         for k in METRICS:
             vals = [
@@ -792,9 +916,9 @@ def stats(data: list[dict]) -> dict:
     return out
 
 
-def group(data: list[dict], key: str) -> dict:
+def group(data: list[dict], key: str, pair: tuple[str, str] | None = None) -> dict:
     names = {prompt_meta(c)[key] for c in data if prompt_meta(c)[key]}
-    return {g: stats([c for c in data if prompt_meta(c)[key] == g]) for g in sorted(names)}
+    return {g: stats([c for c in data if prompt_meta(c)[key] == g], pair) for g in sorted(names)}
 
 
 def model_a_losses(data: list[dict], a: str, b: str) -> list[dict]:
@@ -832,14 +956,45 @@ def model_a_losses(data: list[dict], a: str, b: str) -> list[dict]:
 
 
 @app.get("/api/dashboard")
-def dashboard():
-    data = rows()
-    a, b = MODELS
-    cats = group(data, "category")
+def dashboard(challenger: str | None = None):
+    submitted = all_submitted_rows()
+    a = ANCHOR_MODEL
+
+    pair_counts: Counter[str] = Counter()
+    for c in submitted:
+        models_set = {c["left_model"], c["right_model"]}
+        if a in models_set and len(models_set) == 2:
+            other = next(m for m in models_set if m != a)
+            pair_counts[other] += 1
+
+    # Ordered list of all known challengers (configured + historical)
+    challenger_order: list[str] = []
+    for ch in CHALLENGER_MODELS:
+        if ch != a and ch not in challenger_order:
+            challenger_order.append(ch)
+    for ch, _ in pair_counts.most_common():
+        if ch != a and ch not in challenger_order:
+            challenger_order.append(ch)
+
+    pairs = [
+        {"anchor": a, "challenger": ch, "count": pair_counts.get(ch, 0)}
+        for ch in challenger_order
+    ]
+
+    if challenger and challenger in challenger_order:
+        b = challenger
+    elif challenger_order:
+        b = challenger_order[0]
+    else:
+        b = MODELS[1]
+
+    active_pair = (a, b)
+    data = [c for c in submitted if {c["left_model"], c["right_model"]} == set(active_pair)]
+    cats = group(data, "category", active_pair)
     gap = {k: v["models"][a]["win_rate"] - v["models"][b]["win_rate"] for k, v in cats.items()}
-    total = stats(data)
+    total = stats(data, active_pair)
     winner = None
-    insight = "No comparisons yet."
+    insight = "No comparisons yet for this model pair."
     if data:
         a_wr, b_wr = total["models"][a]["win_rate"], total["models"][b]["win_rate"]
         a_ov, b_ov = total["models"][a]["overall"], total["models"][b]["overall"]
@@ -912,17 +1067,19 @@ def dashboard():
             )
     return {
         **total,
+        "active_pair": {"anchor": a, "challenger": b},
+        "pairs": pairs,
         "testers": len({c["tester_id"] for c in data}),
         "winner": winner,
         "insight": insight,
         "preliminary": len(data) < 30,
-        "languages": group(data, "language"),
+        "languages": group(data, "language", active_pair),
         "categories": cats,
         "voices": {
-            v: stats([c for c in data if c["voice"] == v])
+            v: stats([c for c in data if c["voice"] == v], active_pair)
             for v in sorted({c["voice"] for c in data})
         },
-        "failures": {m: dict(Counter(t for c in data for t in c.get("tags", {}).get(m, []))) for m in MODELS},
+        "failures": {m: dict(Counter(t for c in data for t in c.get("tags", {}).get(m, []))) for m in active_pair},
         "losses": model_a_losses(data, a, b),
         "recent": [
             {
@@ -961,9 +1118,9 @@ def export():
             "note",
         ]
     )
-    for c in rows():
+    for c in all_submitted_rows():
         meta = prompt_meta(c)
-        for m in MODELS:
+        for m in (c["left_model"], c["right_model"]):
             rating = c.get("ratings", {}).get(m, {})
             w.writerow(
                 [
@@ -986,5 +1143,5 @@ def export():
     return Response(
         buf.getvalue(),
         media_type="text/csv",
-        headers={"Content-Disposition": "attachment; filename=voxora.csv"},
+        headers={"Content-Disposition": "attachment; filename=voxona.csv"},
     )

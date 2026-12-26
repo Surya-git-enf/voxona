@@ -8,11 +8,35 @@ SUPABASE_URL = os.environ["SUPABASE_URL"].rstrip("/")
 db = create_client(SUPABASE_URL, os.environ["SUPABASE_SERVICE_KEY"])
 
 ANCHOR_MODEL = os.getenv("MODEL_A", "bulbul:v4-flash").strip()
-_raw_challengers = os.getenv("CHALLENGER_MODELS", os.getenv("MODEL_B", "bulbul:v3"))
-CHALLENGER_MODELS = [m.strip() for m in _raw_challengers.split(",") if m.strip() and m.strip() != ANCHOR_MODEL] or [
-    os.getenv("MODEL_B", "bulbul:v3").strip()
-]
+_default_model_b = os.getenv("MODEL_B", "bulbul:v3").strip()
+
+ELEVENLABS_API_KEY = os.getenv("ELEVENLABS_API_KEY", "").strip()
+_raw_el_models = os.getenv("ELEVENLABS_MODELS", "eleven_v3,eleven_flash_v2_5")
+ELEVENLABS_MODELS = [m.strip() for m in _raw_el_models.split(",") if m.strip()][:2]
+ELEVENLABS_VOICE_FEMALE = os.getenv("ELEVENLABS_VOICE_FEMALE", "").strip()
+ELEVENLABS_VOICE_MALE = os.getenv("ELEVENLABS_VOICE_MALE", "").strip()
+
+_raw_challengers = os.getenv("CHALLENGER_MODELS", "").strip()
+if _raw_challengers:
+    CHALLENGER_MODELS = [
+        m.strip() for m in _raw_challengers.split(",") if m.strip() and m.strip() != ANCHOR_MODEL
+    ]
+else:
+    CHALLENGER_MODELS = [_default_model_b] if _default_model_b != ANCHOR_MODEL else []
+    if ELEVENLABS_API_KEY:
+        for _em in ELEVENLABS_MODELS:
+            if _em != ANCHOR_MODEL and _em not in CHALLENGER_MODELS:
+                CHALLENGER_MODELS.append(_em)
+
+if not CHALLENGER_MODELS:
+    CHALLENGER_MODELS = [_default_model_b]
+
 MODELS = [ANCHOR_MODEL, CHALLENGER_MODELS[0]]
+
+
+def is_elevenlabs_model(model: str) -> bool:
+    return model.startswith("eleven_")
+
 
 # Sarvam LLM tuned for fast, colloquial spoken Indic dialogue (no reasoning overhead)
 SCRIPT_MODEL = os.getenv("SCRIPT_MODEL", "sarvam-105b-conversations")
@@ -34,6 +58,11 @@ CREDITS_PER_EVAL = int(os.getenv("CREDITS_PER_EVAL", "50"))
 
 _raw_dl = os.getenv("ALLOW_DOWNLOAD_MODELS", "").strip()
 ALLOW_DOWNLOAD_MODELS = {m.strip() for m in _raw_dl.split(",") if m.strip()} if _raw_dl else None
+
+
+def get_elevenlabs_api_key() -> str | None:
+    key = os.getenv("ELEVENLABS_API_KEY", "").strip()
+    return key or None
 
 
 def get_sarvam_client():
