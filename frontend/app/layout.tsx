@@ -21,9 +21,9 @@ const jetbrainsMono = JetBrains_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "Voxora — Blind Voice Lab for Indian Speech",
+  title: "Voxona — An AI Voice Lab",
   description:
-    "Compare Indian-language text-to-speech blindly across 11 languages. Rate quality, language, slang, and pronunciation to unlock free WAV downloads.",
+    "Generate audio across 11 languages, compare Voice A and Voice B with hidden labels, and rate quality, language, slang, and pronunciation to unlock free WAV downloads. With Sarvam AI.",
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {

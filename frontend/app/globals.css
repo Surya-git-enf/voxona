@@ -57,3 +57,75 @@ body {
 .animate-fade-in {
   animation: fadeIn 260ms ease-out both;
 }
+
+/* Opening blur-to-sharp zoom-in for Voxona wordmark & subtitle */
+@keyframes blurZoomIn {
+  0% {
+    opacity: 0;
+    filter: blur(14px);
+    transform: scale(0.9);
+  }
+  65% {
+    opacity: 1;
+    filter: blur(1.5px);
+    transform: scale(1.015);
+  }
+  100% {
+    opacity: 1;
+    filter: blur(0px);
+    transform: scale(1);
+  }
+}
+
+.hero-blur-zoom {
+  animation: blurZoomIn 850ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  will-change: transform, opacity, filter;
+}
+
+.hero-blur-zoom-delay {
+  animation: blurZoomIn 900ms cubic-bezier(0.22, 1, 0.36, 1) 140ms both;
+  will-change: transform, opacity, filter;
+}
+
+/* Gentle seasonal snowfall on Reveal screen */
+@keyframes snowFall {
+  0% {
+    transform: translate3d(0, -8vh, 0) rotate(0deg);
+    opacity: 0;
+  }
+  12% {
+    opacity: 0.85;
+  }
+  88% {
+    opacity: 0.7;
+  }
+  100% {
+    transform: translate3d(var(--drift, 24px), 106vh, 0) rotate(220deg);
+    opacity: 0;
+  }
+}
+
+.snow-flake {
+  position: fixed;
+  top: -5vh;
+  border-radius: 9999px;
+  pointer-events: none;
+  animation-name: snowFall;
+  animation-timing-function: linear;
+  animation-iteration-count: infinite;
+  will-change: transform, opacity;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-fade-in,
+  .hero-blur-zoom,
+  .hero-blur-zoom-delay {
+    animation: none;
+    filter: none;
+    transform: none;
+    opacity: 1;
+  }
+  .snow-flake {
+    display: none;
+  }
+}

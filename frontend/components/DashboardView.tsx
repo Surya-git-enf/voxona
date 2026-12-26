@@ -117,21 +117,54 @@ export function DashboardView({ onBack }: DashboardViewProps) {
         </button>
       </div>
 
-      <div className="space-y-2">
-        <h1 className="font-serif text-3xl sm:text-4xl font-medium tracking-tight text-[var(--ink)]">
-          Aggregated Results
-        </h1>
-        <p className="text-sm text-[var(--ink-muted)]">
-          Anonymous blind comparisons for{" "}
-          <span className="font-mono text-xs bg-[var(--surface-muted)] px-1.5 py-0.5 rounded">
-            {modelA}
-          </span>{" "}
-          vs{" "}
-          <span className="font-mono text-xs bg-[var(--surface-muted)] px-1.5 py-0.5 rounded">
-            {modelB}
+      {/* Voxona × Sarvam AI editorial logo lockup */}
+      <div className="space-y-4">
+        <div
+          id="voxona-sarvam-lockup"
+          className="inline-flex items-center gap-3 rounded-2xl border border-[var(--border)] bg-[var(--surface)] px-4 py-2.5"
+        >
+          <div className="flex items-center gap-2">
+            <svg
+              width="20"
+              height="20"
+              viewBox="0 0 24 24"
+              fill="none"
+              aria-hidden="true"
+              className="text-[var(--accent)]"
+            >
+              <rect x="2" y="9" width="3" height="6" rx="1.5" fill="currentColor" />
+              <rect x="7.5" y="5" width="3" height="14" rx="1.5" fill="currentColor" />
+              <rect x="13" y="2.5" width="3" height="19" rx="1.5" fill="currentColor" />
+              <rect x="18.5" y="8" width="3" height="8" rx="1.5" fill="currentColor" />
+            </svg>
+            <span className="font-serif text-lg font-medium tracking-tight text-[var(--ink)]">
+              Voxona
+            </span>
+          </div>
+          <span className="text-sm text-[var(--ink-soft)] font-light" aria-hidden="true">
+            ×
           </span>
-          . No tester IDs or private notes are shown.
-        </p>
+          <span className="font-sans text-sm font-semibold tracking-tight text-[var(--ink)]">
+            Sarvam AI
+          </span>
+        </div>
+
+        <div className="space-y-1.5">
+          <h1 className="font-serif text-3xl sm:text-4xl font-medium tracking-tight text-[var(--ink)]">
+            Aggregated Results
+          </h1>
+          <p className="text-sm text-[var(--ink-muted)]">
+            Anonymized side-by-side results for{" "}
+            <span className="font-mono text-xs bg-[var(--surface-muted)] px-1.5 py-0.5 rounded">
+              {modelA}
+            </span>{" "}
+            vs{" "}
+            <span className="font-mono text-xs bg-[var(--surface-muted)] px-1.5 py-0.5 rounded">
+              {modelB}
+            </span>
+            . No tester IDs or private notes are shown.
+          </p>
+        </div>
       </div>
 
       {data.preliminary && (
@@ -178,8 +211,8 @@ export function DashboardView({ onBack }: DashboardViewProps) {
 
       {data.count === 0 ? (
         <div className="rounded-2xl border border-dashed border-[var(--border-strong)] p-10 text-center text-sm text-[var(--ink-muted)]">
-          No submitted comparisons for this model pair yet. Complete one blind evaluation to see
-          live charts here.
+          No submitted comparisons for this model pair yet. Complete one voice review to see live
+          charts here.
         </div>
       ) : (
         <>

@@ -1,10 +1,17 @@
 "use client";
 
-import { FAILURE_TAGS, METRIC_META, type FailureTag, type MetricKey, type Ratings } from "@/lib/types";
+import { Check, Star } from "lucide-react";
+import {
+  FAILURE_TAGS,
+  METRIC_META,
+  type FailureTag,
+  type MetricKey,
+  type RatingsState,
+} from "@/lib/types";
 
 type RatingControlsProps = {
   sideLabel: string;
-  ratings: Ratings;
+  ratings: RatingsState;
   tags: FailureTag[];
   onChangeRating: (key: MetricKey, value: number) => void;
   onToggleTag: (tag: FailureTag) => void;
@@ -17,46 +24,77 @@ export function RatingControls({
   onChangeRating,
   onToggleTag,
 }: RatingControlsProps) {
+  const completedCount = METRIC_META.filter((m) => ratings[m.key] !== null).length;
+  const allDone = completedCount === METRIC_META.length;
+
   return (
     <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4 sm:p-5 space-y-5">
-      <div className="flex items-center justify-between border-b border-[var(--border)] pb-3">
-        <h3 className="text-sm font-semibold text-[var(--ink)]">Rate {sideLabel}</h3>
-        <span className="font-mono text-xs text-[var(--ink-soft)]">1 poor · 5 great</span>
+      <div className="flex items-center justify-between border-b border-[var(--border)] pb-3 gap-2">
+        <div className="flex items-center gap-2">
+          <h3 className="text-sm font-semibold text-[var(--ink)]">Rate {sideLabel}</h3>
+          <span
+            className={[
+              "inline-flex items-center gap-1 rounded-full px-2 py-0.5 font-mono text-[11px] font-medium tabular-nums",
+              allDone
+                ? "bg-[var(--sage-soft)] text-[var(--sage)]"
+                : "bg-[var(--surface-muted)] text-[var(--ink-muted)]",
+            ].join(" ")}
+          >
+            {allDone && <Check className="h-3 w-3" />}
+            {completedCount}/{METRIC_META.length}
+          </span>
+        </div>
+        <span className="font-mono text-[11px] text-[var(--ink-soft)]">All required</span>
       </div>
 
       <div className="space-y-3.5">
-        {METRIC_META.map((m) => (
-          <div key={m.key} className="flex items-center justify-between gap-3">
-            <div className="min-w-0">
-              <div className="text-sm font-medium text-[var(--ink)]">{m.label}</div>
-              <div className="text-[11px] text-[var(--ink-soft)] leading-tight">{m.hint}</div>
-            </div>
+        {METRIC_META.map((m) => {
+          const current = ratings[m.key];
+          return (
+            <div key={m.key} className="flex items-center justify-between gap-2 sm:gap-3">
+              <div className="min-w-0">
+                <div className="text-sm font-medium text-[var(--ink)]">{m.label}</div>
+                <div className="text-[11px] text-[var(--ink-soft)] leading-tight">{m.hint}</div>
+              </div>
 
-            <div className="flex items-center gap-1 shrink-0" role="radiogroup" aria-label={`${sideLabel} ${m.label}`}>
-              {[1, 2, 3, 4, 5].map((val) => {
-                const active = ratings[m.key] === val;
-                return (
-                  <button
-                    key={val}
-                    type="button"
-                    role="radio"
-                    aria-checked={active}
-                    id={`rate-${sideLabel.replace(/\s+/g, "-").toLowerCase()}-${m.key}-${val}`}
-                    onClick={() => onChangeRating(m.key, val)}
-                    className={[
-                      "h-10 w-9 sm:w-10 rounded-lg font-mono text-sm font-medium transition-colors cursor-pointer",
-                      active
-                        ? "bg-[var(--ink)] text-white"
-                        : "bg-[var(--surface-muted)] text-[var(--ink-muted)] hover:bg-[var(--border)]",
-                    ].join(" ")}
-                  >
-                    {val}
-                  </button>
-                );
-              })}
+              <div className="flex items-center gap-1.5 shrink-0">
+                <div
+                  className="flex items-center gap-0.5"
+                  role="radiogroup"
+                  aria-label={`${sideLabel} ${m.label}`}
+                >
+                  {[1, 2, 3, 4, 5].map((val) => {
+                    const filled = current !== null && val <= current;
+                    return (
+                      <button
+                        key={val}
+                        type="button"
+                        role="radio"
+                        aria-checked={current === val}
+                        aria-label={`${m.label} ${val} out of 5`}
+                        id={`rate-${sideLabel.replace(/\s+/g, "-").toLowerCase()}-${m.key}-${val}`}
+                        onClick={() => onChangeRating(m.key, val)}
+                        className="inline-flex h-9 w-8 sm:h-10 sm:w-9 items-center justify-center rounded-lg transition-transform active:scale-90 hover:bg-[var(--surface-muted)] cursor-pointer"
+                      >
+                        <Star
+                          className={[
+                            "h-5 w-5 transition-colors",
+                            filled
+                              ? "fill-[var(--accent)] text-[var(--accent)]"
+                              : "fill-transparent text-[var(--border-strong)] hover:text-[var(--accent)]/60",
+                          ].join(" ")}
+                        />
+                      </button>
+                    );
+                  })}
+                </div>
+                <span className="w-7 text-right font-mono text-xs text-[var(--ink-muted)] tabular-nums">
+                  {current === null ? "—" : `${current}/5`}
+                </span>
+              </div>
             </div>
-          </div>
-        ))}
+          );
+        })}
       </div>
 
       <div className="pt-2 border-t border-[var(--border)]">

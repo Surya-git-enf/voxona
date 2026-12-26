@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import {
   ArrowRight,
   BarChart3,
+  Check,
   CheckCircle2,
   Coins,
   Download,
@@ -12,10 +13,12 @@ import {
   Mic,
   Shuffle,
   Sparkles,
+  Wand2,
 } from "lucide-react";
 import { AudioPlayerCard } from "@/components/AudioPlayerCard";
 import { DashboardView } from "@/components/DashboardView";
 import { RatingControls } from "@/components/RatingControls";
+import { SnowOverlay } from "@/components/SnowOverlay";
 import {
   fetchLanguages,
   fetchNextBenchmark,
@@ -35,29 +38,40 @@ import {
 } from "@/lib/tester";
 import {
   FALLBACK_LANGUAGES,
+  METRIC_META,
   SAMPLE_SCRIPTS,
+  refineScriptWithTags,
   type FailureTag,
   type LanguageInfo,
   type MetricKey,
   type PromptItem,
   type Ratings,
+  type RatingsState,
   type SubmitResponse,
   type VoiceInfo,
 } from "@/lib/types";
 
 type Screen = "welcome" | "setup" | "choose" | "evaluate" | "reveal" | "dashboard";
 
-const DEFAULT_RATINGS: Ratings = {
-  quality: 3,
-  language: 3,
-  slang: 3,
-  pronunciation: 3,
-  emotion: 3,
-  pacing: 3,
-  overall: 3,
+const EMPTY_RATINGS: RatingsState = {
+  quality: null,
+  language: null,
+  slang: null,
+  pronunciation: null,
+  emotion: null,
+  pacing: null,
+  overall: null,
 };
 
-const MAX_CHARS = 200;
+const MAX_CHARS = 500;
+
+function countRated(r: RatingsState): number {
+  return METRIC_META.filter((m) => r[m.key] !== null).length;
+}
+
+function isFullyRated(r: RatingsState): r is Ratings {
+  return METRIC_META.every((m) => r[m.key] !== null);
+}
 
 export default function HomePage() {
   const [screen, setScreen] = useState<Screen>("welcome");
@@ -83,7 +97,7 @@ export default function HomePage() {
   const [error, setError] = useState<string | null>(null);
   const [benchmarkDoneMsg, setBenchmarkDoneMsg] = useState<string | null>(null);
 
-  // Active blind evaluation state
+  // Active comparison state
   const [comparisonId, setComparisonId] = useState("");
   const [prompt, setPrompt] = useState<PromptItem | null>(null);
   const [progress, setProgress] = useState<{ current: number; total: number } | null>(null);
@@ -96,8 +110,8 @@ export default function HomePage() {
     right: false,
   });
   const [preferred, setPreferred] = useState<"left" | "right" | "none" | "">("");
-  const [leftRatings, setLeftRatings] = useState<Ratings>({ ...DEFAULT_RATINGS });
-  const [rightRatings, setRightRatings] = useState<Ratings>({ ...DEFAULT_RATINGS });
+  const [leftRatings, setLeftRatings] = useState<RatingsState>({ ...EMPTY_RATINGS });
+  const [rightRatings, setRightRatings] = useState<RatingsState>({ ...EMPTY_RATINGS });
   const [leftTags, setLeftTags] = useState<FailureTag[]>([]);
   const [rightTags, setRightTags] = useState<FailureTag[]>([]);
   const [note, setNote] = useState("");
@@ -170,12 +184,43 @@ export default function HomePage() {
     [voices, voice]
   );
 
+  const femaleVoices = useMemo(() => voices.filter((v) => v.gender !== "male"), [voices]);
+  const maleVoices = useMemo(() => voices.filter((v) => v.gender === "male"), [voices]);
+
+  const leftCount = countRated(leftRatings);
+  const rightCount = countRated(rightRatings);
+  const leftComplete = leftCount === METRIC_META.length;
+  const rightComplete = rightCount === METRIC_META.length;
+  const canSubmit =
+    listened.left &&
+    listened.right &&
+    preferred !== "" &&
+    isFullyRated(leftRatings) &&
+    isFullyRated(rightRatings) &&
+    !busy;
+
+  const missingHint = useMemo(() => {
+    if (!listened.left || !listened.right) {
+      return "Play both Voice A and Voice B to unlock submission & download.";
+    }
+    if (!preferred) {
+      return "Pick Voice A, Voice B, or No preference above.";
+    }
+    if (!leftComplete) {
+      return `Star ${METRIC_META.length - leftCount} remaining ${METRIC_META.length - leftCount === 1 ? "category" : "categories"} on Voice A.`;
+    }
+    if (!rightComplete) {
+      return `Star ${METRIC_META.length - rightCount} remaining ${METRIC_META.length - rightCount === 1 ? "category" : "categories"} on Voice B.`;
+    }
+    return null;
+  }, [listened.left, listened.right, preferred, leftComplete, rightComplete, leftCount, rightCount]);
+
   function resetEvalState() {
     setListened({ left: false, right: false });
     setActiveAudio("");
     setPreferred("");
-    setLeftRatings({ ...DEFAULT_RATINGS });
-    setRightRatings({ ...DEFAULT_RATINGS });
+    setLeftRatings({ ...EMPTY_RATINGS });
+    setRightRatings({ ...EMPTY_RATINGS });
     setLeftTags([]);
     setRightTags([]);
     setNote("");
@@ -183,6 +228,15 @@ export default function HomePage() {
     setReveal(null);
     setError(null);
     setBenchmarkDoneMsg(null);
+  }
+
+  function handleSampleOrRefine() {
+    setError(null);
+    if (!customText.trim()) {
+      setCustomText(SAMPLE_SCRIPTS[language] || SAMPLE_SCRIPTS.hi);
+    } else {
+      setCustomText(refineScriptWithTags(customText, MAX_CHARS));
+    }
   }
 
   async function handleSetupSubmit(e: React.FormEvent) {
@@ -282,11 +336,15 @@ export default function HomePage() {
   async function handleSubmitEvaluation() {
     setError(null);
     if (!listened.left || !listened.right) {
-      setError("Please play both Clip A and Clip B before submitting.");
+      setError("Please play both Voice A and Voice B before submitting.");
       return;
     }
     if (!preferred) {
-      setError("Please choose Clip A, Clip B, or No preference.");
+      setError("Please choose Voice A, Voice B, or No preference.");
+      return;
+    }
+    if (!isFullyRated(leftRatings) || !isFullyRated(rightRatings)) {
+      setError("Please star every category on both Voice A and Voice B before downloading.");
       return;
     }
     setBusy(true);
@@ -308,7 +366,7 @@ export default function HomePage() {
       setActiveAudio("");
       setScreen("reveal");
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not submit evaluation.");
+      setError(err instanceof Error ? err.message : "Could not submit review.");
     } finally {
       setBusy(false);
     }
@@ -326,7 +384,7 @@ export default function HomePage() {
     else setRightRatings((p) => ({ ...p, [key]: value }));
   }
 
-  const canSubmit = listened.left && listened.right && preferred !== "" && !busy;
+  const hasCustomInput = customText.trim().length > 0;
 
   return (
     <div className="min-h-screen flex flex-col">
@@ -338,7 +396,7 @@ export default function HomePage() {
             onClick={() => setScreen(hasCompleted ? "choose" : "welcome")}
             className="font-serif text-xl font-medium tracking-tight text-[var(--ink)] cursor-pointer"
           >
-            Voxora
+            Voxona
           </button>
 
           <div className="flex items-center gap-2">
@@ -369,74 +427,57 @@ export default function HomePage() {
       <main className="flex-1">
         {/* 1. WELCOME */}
         {screen === "welcome" && (
-          <section className="max-w-xl mx-auto px-4 py-12 sm:py-20 space-y-10 animate-fade-in">
-            <div className="space-y-4">
-              <h1 className="font-serif text-4xl sm:text-5xl font-medium leading-[1.1] tracking-tight text-[var(--ink)]">
-                Blind voice lab for Indian speech.
+          <section className="max-w-xl mx-auto px-4 py-12 sm:py-20 space-y-10">
+            <div className="space-y-2 text-center sm:text-left">
+              <h1 className="hero-blur-zoom font-serif text-6xl sm:text-7xl font-medium leading-[1.02] tracking-tight text-[var(--ink)]">
+                Voxona
               </h1>
-              <p className="text-base sm:text-lg text-[var(--ink-muted)] leading-relaxed">
-                Generate audio across <strong>11 Indian-ready languages</strong> (Hindi, Telugu,
-                Tamil &amp; 8 more), compare two unnamed voices side-by-side, and rate quality,
-                slang, and pronunciation to <strong>unlock your free WAV download</strong>.
+              <p className="hero-blur-zoom-delay font-sans text-lg sm:text-xl font-normal text-[var(--ink-muted)] tracking-tight">
+                an AI voice lab
+              </p>
+              <p className="pt-4 text-sm sm:text-base text-[var(--ink-muted)] leading-relaxed animate-fade-in">
+                Generate two Indian-language voices in random order across{" "}
+                <strong className="font-medium text-[var(--ink)]">11 languages</strong>. Star
+                quality, language, slang, and pronunciation — then keep the take you love.
               </p>
             </div>
 
-            <div className="space-y-3 border-y border-[var(--border)] py-6">
-              <div className="flex items-start gap-4">
-                <span className="font-mono text-xs text-[var(--accent)] pt-0.5 tabular-nums">
-                  01
-                </span>
-                <div>
-                  <div className="text-sm font-semibold text-[var(--ink)]">
-                    Type your script or pick a prompt
-                  </div>
-                  <p className="text-xs text-[var(--ink-muted)] mt-0.5">
-                    Works for reels, voiceovers, IVR lines, and code-mixed slang in 11 languages.
-                  </p>
-                </div>
+            <div className="grid grid-cols-3 gap-2 sm:gap-3 border-y border-[var(--border)] py-5 text-center sm:text-left animate-fade-in">
+              <div className="space-y-1">
+                <div className="font-mono text-[11px] text-[var(--accent)] tabular-nums">01</div>
+                <div className="text-base font-semibold text-[var(--ink)]">Generate</div>
+                <p className="text-[11px] text-[var(--ink-soft)] leading-snug">
+                  Type a line or load a seasonal script
+                </p>
               </div>
-              <div className="flex items-start gap-4">
-                <span className="font-mono text-xs text-[var(--accent)] pt-0.5 tabular-nums">
-                  02
-                </span>
-                <div>
-                  <div className="text-sm font-semibold text-[var(--ink)]">
-                    Listen blindly — no model names
-                  </div>
-                  <p className="text-xs text-[var(--ink-muted)] mt-0.5">
-                    Hear Clip A and Clip B in random order and rate naturalness, language, slang,
-                    and pronunciation.
-                  </p>
-                </div>
+              <div className="space-y-1">
+                <div className="font-mono text-[11px] text-[var(--accent)] tabular-nums">02</div>
+                <div className="text-base font-semibold text-[var(--ink)]">Choose</div>
+                <p className="text-[11px] text-[var(--ink-soft)] leading-snug">
+                  Hear A vs B with hidden labels &amp; star both
+                </p>
               </div>
-              <div className="flex items-start gap-4">
-                <span className="font-mono text-xs text-[var(--accent)] pt-0.5 tabular-nums">
-                  03
-                </span>
-                <div>
-                  <div className="text-sm font-semibold text-[var(--ink)]">
-                    Unlock free WAV download + credits
-                  </div>
-                  <p className="text-xs text-[var(--ink-muted)] mt-0.5">
-                    Submit to reveal which model generated each clip, download the audio, and earn
-                    wallet credits.
-                  </p>
-                </div>
+              <div className="space-y-1">
+                <div className="font-mono text-[11px] text-[var(--accent)] tabular-nums">03</div>
+                <div className="text-base font-semibold text-[var(--ink)]">Download</div>
+                <p className="text-[11px] text-[var(--ink-soft)] leading-snug">
+                  Reveal models, save WAV &amp; earn credits
+                </p>
               </div>
             </div>
 
-            <div className="space-y-3">
+            <div className="space-y-3 animate-fade-in">
               <button
                 type="button"
                 id="welcome-start-btn"
                 onClick={() => setScreen("setup")}
                 className="w-full inline-flex items-center justify-center gap-2 rounded-2xl bg-[var(--ink)] px-6 py-4 text-base font-medium text-white hover:bg-[var(--accent)] transition-colors cursor-pointer"
               >
-                Start listening
+                Generate free
                 <ArrowRight className="h-4 w-4" />
               </button>
               <p className="text-center text-xs text-[var(--ink-soft)]">
-                No sign-up required. Built for the Sarvam AI Year-End Hackathon (Bulbul models).
+                No sign-up required · With Sarvam AI
               </p>
             </div>
           </section>
@@ -453,8 +494,8 @@ export default function HomePage() {
                 Choose language &amp; voice
               </h1>
               <p className="text-sm text-[var(--ink-muted)]">
-                Each voice is rendered on two unnamed Sarvam Bulbul models so comparisons stay
-                completely blind.
+                Each voice is generated by two Bulbul models placed in random A / B order. Model
+                names stay hidden until you submit.
               </p>
             </div>
 
@@ -494,11 +535,19 @@ export default function HomePage() {
               </div>
             </div>
 
-            {/* Voice selector */}
-            <div className="space-y-2.5">
-              <label className="text-xs font-semibold uppercase tracking-wide text-[var(--ink-soft)]">
-                Voice
-              </label>
+            {/* Grouped Female / Male voice picker with emotion tags */}
+            <div className="space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <label className="text-xs font-semibold uppercase tracking-wide text-[var(--ink-soft)]">
+                  Voice ({voices.length})
+                </label>
+                {voices.length > 0 && voices.length < 4 && (
+                  <span className="text-[11px] text-[var(--ink-soft)]">
+                    All {voices.length} Sarvam voices in {currentLang?.name}
+                  </span>
+                )}
+              </div>
+
               {loadingVoices ? (
                 <div className="flex items-center gap-2 text-sm text-[var(--ink-muted)] py-2">
                   <Loader2 className="h-4 w-4 animate-spin" /> Loading voices…
@@ -520,27 +569,96 @@ export default function HomePage() {
                   </button>
                 </div>
               ) : (
-                <div className="grid grid-cols-2 gap-2">
-                  {voices.map((v) => {
-                    const active = v.id === voice;
-                    return (
-                      <button
-                        key={v.id}
-                        type="button"
-                        id={`voice-${v.id}`}
-                        onClick={() => setVoice(v.id)}
-                        className={[
-                          "flex items-center gap-2.5 rounded-xl border px-4 py-3 text-sm font-medium transition-colors cursor-pointer",
-                          active
-                            ? "border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent)]"
-                            : "border-[var(--border)] bg-[var(--surface)] text-[var(--ink)] hover:border-[var(--border-strong)]",
-                        ].join(" ")}
-                      >
-                        <Mic className="h-4 w-4 shrink-0" />
-                        <span>{v.name}</span>
-                      </button>
-                    );
-                  })}
+                <div className="space-y-3">
+                  {femaleVoices.length > 0 && (
+                    <div className="space-y-1.5">
+                      <div className="text-[11px] font-medium text-[var(--ink-soft)]">Female</div>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                        {femaleVoices.map((v) => {
+                          const active = v.id === voice;
+                          return (
+                            <button
+                              key={v.id}
+                              type="button"
+                              id={`voice-${v.id}`}
+                              onClick={() => setVoice(v.id)}
+                              className={[
+                                "flex items-center justify-between gap-2 rounded-xl border px-3.5 py-3 text-left transition-colors cursor-pointer",
+                                active
+                                  ? "border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent)]"
+                                  : "border-[var(--border)] bg-[var(--surface)] text-[var(--ink)] hover:border-[var(--border-strong)]",
+                              ].join(" ")}
+                            >
+                              <div className="flex items-center gap-2 min-w-0">
+                                <Mic className="h-4 w-4 shrink-0" />
+                                <div className="min-w-0">
+                                  <div className="text-sm font-medium truncate">{v.name}</div>
+                                  <div className="text-[11px] opacity-75 truncate">{v.style}</div>
+                                </div>
+                              </div>
+                              {v.emotion && (
+                                <span
+                                  className={[
+                                    "rounded-full px-2 py-0.5 text-[10px] font-medium shrink-0",
+                                    active
+                                      ? "bg-[var(--accent)]/15 text-[var(--accent)]"
+                                      : "bg-[var(--surface-muted)] text-[var(--ink-muted)]",
+                                  ].join(" ")}
+                                >
+                                  {v.emotion}
+                                </span>
+                              )}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
+
+                  {maleVoices.length > 0 && (
+                    <div className="space-y-1.5">
+                      <div className="text-[11px] font-medium text-[var(--ink-soft)]">Male</div>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                        {maleVoices.map((v) => {
+                          const active = v.id === voice;
+                          return (
+                            <button
+                              key={v.id}
+                              type="button"
+                              id={`voice-${v.id}`}
+                              onClick={() => setVoice(v.id)}
+                              className={[
+                                "flex items-center justify-between gap-2 rounded-xl border px-3.5 py-3 text-left transition-colors cursor-pointer",
+                                active
+                                  ? "border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent)]"
+                                  : "border-[var(--border)] bg-[var(--surface)] text-[var(--ink)] hover:border-[var(--border-strong)]",
+                              ].join(" ")}
+                            >
+                              <div className="flex items-center gap-2 min-w-0">
+                                <Mic className="h-4 w-4 shrink-0" />
+                                <div className="min-w-0">
+                                  <div className="text-sm font-medium truncate">{v.name}</div>
+                                  <div className="text-[11px] opacity-75 truncate">{v.style}</div>
+                                </div>
+                              </div>
+                              {v.emotion && (
+                                <span
+                                  className={[
+                                    "rounded-full px-2 py-0.5 text-[10px] font-medium shrink-0",
+                                    active
+                                      ? "bg-[var(--accent)]/15 text-[var(--accent)]"
+                                      : "bg-[var(--surface-muted)] text-[var(--ink-muted)]",
+                                  ].join(" ")}
+                                >
+                                  {v.emotion}
+                                </span>
+                              )}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
                 </div>
               )}
             </div>
@@ -597,7 +715,7 @@ export default function HomePage() {
                 className="mt-1 h-4 w-4 accent-[var(--accent)] shrink-0"
               />
               <span className="text-xs text-[var(--ink-muted)] leading-relaxed">
-                I agree to evaluate audio clips honestly. I understand that{" "}
+                I agree to review audio takes honestly. I understand that{" "}
                 <strong className="text-[var(--ink)]">
                   aggregated, anonymized results may be shared with paying companies
                 </strong>{" "}
@@ -627,12 +745,13 @@ export default function HomePage() {
           </form>
         )}
 
-        {/* 3. CHOOSE: CREATE YOUR OWN AUDIO (PRIMARY) OR BENCHMARK */}
+        {/* 3. CHOOSE: CREATE YOUR VOICE COMPARISON (PRIMARY) OR BENCHMARK */}
         {screen === "choose" && (
           <section className="max-w-xl mx-auto px-4 py-8 sm:py-12 space-y-6 animate-fade-in">
             <div className="flex items-center justify-between gap-2">
               <div className="text-xs font-mono text-[var(--ink-muted)]">
                 {currentLang?.native} · {currentVoice?.name || voice}
+                {currentVoice?.emotion ? ` · ${currentVoice.emotion}` : ""}
               </div>
               <button
                 type="button"
@@ -645,11 +764,11 @@ export default function HomePage() {
 
             <div className="space-y-1.5">
               <h1 className="font-serif text-3xl font-medium tracking-tight text-[var(--ink)]">
-                Create a blind voice pair
+                Create your voice comparison
               </h1>
               <p className="text-sm text-[var(--ink-muted)]">
-                Type the line you want for your video, ad, or note. Hear both unnamed models, rate
-                them, and download the winner free.
+                Type a line for your reel, ad, or New Year wish. Hear Voice A and Voice B, star
+                both, and download the take you like best.
               </p>
             </div>
 
@@ -659,32 +778,41 @@ export default function HomePage() {
             >
               <div className="flex items-center justify-between gap-2">
                 <label htmlFor="custom-script" className="text-sm font-semibold text-[var(--ink)]">
-                  Your text
+                  Your script
                 </label>
                 <button
                   type="button"
-                  onClick={() => setCustomText(SAMPLE_SCRIPTS[language] || SAMPLE_SCRIPTS.hi)}
-                  className="inline-flex items-center gap-1 text-xs font-medium text-[var(--accent)] hover:underline cursor-pointer"
+                  id="sample-or-refine-btn"
+                  onClick={handleSampleOrRefine}
+                  className="inline-flex items-center gap-1.5 rounded-full bg-[var(--accent-soft)] px-3 py-1 text-xs font-semibold text-[var(--accent)] hover:bg-[var(--accent)] hover:text-white transition-colors cursor-pointer"
                 >
-                  <Sparkles className="h-3.5 w-3.5" /> Try sample
+                  {hasCustomInput ? (
+                    <>
+                      <Wand2 className="h-3.5 w-3.5" /> Refine text
+                    </>
+                  ) : (
+                    <>
+                      <Sparkles className="h-3.5 w-3.5" /> Try sample
+                    </>
+                  )}
                 </button>
               </div>
 
               <textarea
                 id="custom-script"
-                rows={4}
+                rows={5}
                 maxLength={MAX_CHARS}
                 value={customText}
                 onChange={(e) => setCustomText(e.target.value)}
-                placeholder={`Write in native ${currentLang?.name || ""} script for best quality (English words for code-mix are fine)…`}
+                placeholder={`Write in native ${currentLang?.name || ""} script for the best tone, or tap Try sample for a seasonal New Year prompt…`}
                 className="w-full resize-none rounded-xl border border-[var(--border)] bg-[var(--bg)] p-3.5 text-base text-[var(--ink)] placeholder:text-[var(--ink-soft)] leading-relaxed"
               />
 
-              <div className="flex items-center justify-between text-xs text-[var(--ink-soft)]">
+              <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-[var(--ink-soft)]">
                 <span>
                   {remainingToday !== null
                     ? `${remainingToday} custom pairs left today`
-                    : "Tip: native script sounds much more natural"}
+                    : "Tags like <happy> & [LAUGH] run on v4 Pro and auto-strip on Flash/v3."}
                 </span>
                 <span className="font-mono tabular-nums">
                   {customText.length}/{MAX_CHARS}
@@ -699,11 +827,11 @@ export default function HomePage() {
               >
                 {busy ? (
                   <>
-                    <Loader2 className="h-4 w-4 animate-spin" /> Generating Clip A &amp; B…
+                    <Loader2 className="h-4 w-4 animate-spin" /> Generating Voice A &amp; B…
                   </>
                 ) : (
                   <>
-                    Generate blind pair <ArrowRight className="h-4 w-4" />
+                    Generate Voice A &amp; B <ArrowRight className="h-4 w-4" />
                   </>
                 )}
               </button>
@@ -712,11 +840,11 @@ export default function HomePage() {
             <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface-muted)] p-5 space-y-3">
               <div className="space-y-1">
                 <div className="text-sm font-semibold text-[var(--ink)]">
-                  Or rate a benchmark prompt
+                  Or try a seasonal benchmark prompt
                 </div>
                 <p className="text-xs text-[var(--ink-muted)]">
-                  Help compare tricky names, numbers, emotion, and slang across models without
-                  using daily generation quota.
+                  Compare tricky names, numbers, slang, and festive emotion without using your
+                  daily generation limit.
                 </p>
               </div>
               <button
@@ -738,7 +866,7 @@ export default function HomePage() {
           </section>
         )}
 
-        {/* 4. BLIND LISTEN & RATE */}
+        {/* 4. LISTEN & RATE (LABELS HIDDEN, RANDOM A/B, MANDATORY STARS) */}
         {screen === "evaluate" && prompt && (
           <section className="max-w-2xl mx-auto px-4 py-8 sm:py-10 space-y-7 animate-fade-in">
             <div className="flex items-center justify-between gap-3">
@@ -754,18 +882,18 @@ export default function HomePage() {
 
             <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-5 space-y-1.5">
               <div className="text-[11px] uppercase tracking-wide text-[var(--ink-soft)]">
-                Script spoken by both clips
+                Script spoken by both voices
               </div>
-              <p className="text-lg sm:text-xl text-[var(--ink)] leading-relaxed">{prompt.text}</p>
+              <p className="text-base sm:text-lg text-[var(--ink)] leading-relaxed">{prompt.text}</p>
             </div>
 
-            {/* Blind players — NO autoplay, NO model names */}
+            {/* Side-by-side players — NO autoplay, labels hidden */}
             <div className="space-y-3">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <AudioPlayerCard
                   id="clip-a"
-                  label="Clip A"
-                  sublabel="Unnamed model"
+                  label="Voice A"
+                  sublabel="Hidden until you submit"
                   src={leftUrl}
                   isActive={activeAudio === "clip-a"}
                   listened={listened.left}
@@ -775,8 +903,8 @@ export default function HomePage() {
                 />
                 <AudioPlayerCard
                   id="clip-b"
-                  label="Clip B"
-                  sublabel="Unnamed model"
+                  label="Voice B"
+                  sublabel="Hidden until you submit"
                   src={rightUrl}
                   isActive={activeAudio === "clip-b"}
                   listened={listened.right}
@@ -785,25 +913,19 @@ export default function HomePage() {
                   onListened={() => setListened((p) => ({ ...p, right: true }))}
                 />
               </div>
-              {(!listened.left || !listened.right) && (
-                <p className="flex items-center gap-1.5 text-xs text-[var(--ink-muted)]">
-                  <Lock className="h-3.5 w-3.5 text-[var(--accent)]" />
-                  Listen to both Clip A and Clip B to unlock submission &amp; download.
-                </p>
-              )}
             </div>
 
             {/* Preference */}
             <div className="space-y-2.5">
               <div className="text-sm font-semibold text-[var(--ink)]">
-                Which clip sounded better overall?
+                Which voice sounded better overall?
               </div>
               <div className="grid grid-cols-3 gap-2">
                 {(
                   [
-                    { id: "left", label: "Clip A" },
+                    { id: "left", label: "Voice A" },
                     { id: "none", label: "No preference" },
-                    { id: "right", label: "Clip B" },
+                    { id: "right", label: "Voice B" },
                   ] as const
                 ).map((opt) => {
                   const active = preferred === opt.id;
@@ -827,38 +949,42 @@ export default function HomePage() {
               </div>
             </div>
 
-            {/* Compact mobile tabs for rating Clip A & Clip B */}
+            {/* Compact mobile tabs with live completion count */}
             <div className="space-y-3">
               <div className="grid grid-cols-2 rounded-xl bg-[var(--surface-muted)] p-1">
                 <button
                   type="button"
+                  id="tab-rate-left"
                   onClick={() => setRateTab("left")}
                   className={[
-                    "rounded-lg py-2 text-sm font-medium transition-colors cursor-pointer",
+                    "inline-flex items-center justify-center gap-1.5 rounded-lg py-2 text-sm font-medium transition-colors cursor-pointer",
                     rateTab === "left"
                       ? "bg-[var(--surface)] text-[var(--ink)] shadow-xs"
                       : "text-[var(--ink-muted)]",
                   ].join(" ")}
                 >
-                  Rate Clip A {leftTags.length > 0 ? `(${leftTags.length})` : ""}
+                  {leftComplete && <Check className="h-3.5 w-3.5 text-[var(--sage)]" />}
+                  Voice A ({leftCount}/{METRIC_META.length})
                 </button>
                 <button
                   type="button"
+                  id="tab-rate-right"
                   onClick={() => setRateTab("right")}
                   className={[
-                    "rounded-lg py-2 text-sm font-medium transition-colors cursor-pointer",
+                    "inline-flex items-center justify-center gap-1.5 rounded-lg py-2 text-sm font-medium transition-colors cursor-pointer",
                     rateTab === "right"
                       ? "bg-[var(--surface)] text-[var(--ink)] shadow-xs"
                       : "text-[var(--ink-muted)]",
                   ].join(" ")}
                 >
-                  Rate Clip B {rightTags.length > 0 ? `(${rightTags.length})` : ""}
+                  {rightComplete && <Check className="h-3.5 w-3.5 text-[var(--sage)]" />}
+                  Voice B ({rightCount}/{METRIC_META.length})
                 </button>
               </div>
 
               {rateTab === "left" ? (
                 <RatingControls
-                  sideLabel="Clip A"
+                  sideLabel="Voice A"
                   ratings={leftRatings}
                   tags={leftTags}
                   onChangeRating={(k, v) => updateRating("left", k, v)}
@@ -866,7 +992,7 @@ export default function HomePage() {
                 />
               ) : (
                 <RatingControls
-                  sideLabel="Clip B"
+                  sideLabel="Voice B"
                   ratings={rightRatings}
                   tags={rightTags}
                   onChangeRating={(k, v) => updateRating("right", k, v)}
@@ -878,7 +1004,10 @@ export default function HomePage() {
             {/* Optional note */}
             <div className="space-y-1.5">
               <label htmlFor="eval-note" className="text-xs font-medium text-[var(--ink-muted)]">
-                Private note <span className="text-[var(--ink-soft)]">(optional, never shown on public dashboard)</span>
+                Private note{" "}
+                <span className="text-[var(--ink-soft)]">
+                  (optional, never shown on public dashboard)
+                </span>
               </label>
               <textarea
                 id="eval-note"
@@ -886,10 +1015,17 @@ export default function HomePage() {
                 maxLength={500}
                 value={note}
                 onChange={(e) => setNote(e.target.value)}
-                placeholder="e.g. Mispronounced ₹1,250 or sounded robotic on the English word…"
+                placeholder="e.g. Great emotion shift, or awkward pronunciation on 2027…"
                 className="w-full resize-none rounded-xl border border-[var(--border)] bg-[var(--surface)] p-3 text-sm text-[var(--ink)] placeholder:text-[var(--ink-soft)]"
               />
             </div>
+
+            {missingHint && (
+              <p className="flex items-center gap-1.5 text-xs text-[var(--ink-muted)]">
+                <Lock className="h-3.5 w-3.5 text-[var(--accent)] shrink-0" />
+                {missingHint}
+              </p>
+            )}
 
             {error && <p className="text-sm text-red-700">{error}</p>}
 
@@ -913,132 +1049,137 @@ export default function HomePage() {
           </section>
         )}
 
-        {/* 5. REVEAL, DOWNLOAD & CREDITS */}
+        {/* 5. REVEAL, SNOWFALL, DOWNLOAD & CREDITS */}
         {screen === "reveal" && reveal && (
-          <section className="max-w-2xl mx-auto px-4 py-10 sm:py-12 space-y-7 animate-fade-in">
-            <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#cce3da] bg-[var(--sage-soft)] px-5 py-4">
-              <div className="flex items-center gap-2.5 text-[var(--sage)]">
-                <CheckCircle2 className="h-5 w-5 shrink-0" />
-                <div>
-                  <div className="text-sm font-semibold">Models revealed · Download unlocked</div>
-                  <div className="text-xs opacity-85">Thank you for rating blindly.</div>
+          <>
+            <SnowOverlay />
+            <section className="relative z-20 max-w-2xl mx-auto px-4 py-10 sm:py-12 space-y-7 animate-fade-in">
+              <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#cce3da] bg-[var(--sage-soft)] px-5 py-4">
+                <div className="flex items-center gap-2.5 text-[var(--sage)]">
+                  <CheckCircle2 className="h-5 w-5 shrink-0" />
+                  <div>
+                    <div className="text-sm font-semibold">
+                      Models revealed · Ready to download
+                    </div>
+                    <div className="text-xs opacity-85">
+                      Thanks for your honest review — enjoy the season!
+                    </div>
+                  </div>
+                </div>
+                <div className="inline-flex items-center gap-1.5 rounded-full bg-white px-3 py-1.5 font-mono text-xs font-semibold text-[var(--ink)] tabular-nums border border-[#cce3da]">
+                  <Coins className="h-3.5 w-3.5 text-[var(--accent)]" />
+                  +{reveal.credits_awarded} cr · {reveal.credit_balance} total
                 </div>
               </div>
-              <div className="inline-flex items-center gap-1.5 rounded-full bg-white px-3 py-1.5 font-mono text-xs font-semibold text-[var(--ink)] tabular-nums border border-[#cce3da]">
-                <Coins className="h-3.5 w-3.5 text-[var(--accent)]" />
-                +{reveal.credits_awarded} cr · {reveal.credit_balance} total
-              </div>
-            </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              {(
-                [
-                  {
-                    side: "left" as const,
-                    label: "Clip A",
-                    model: reveal.left_model,
-                    url: leftUrl,
-                    downloadUrl: resolveDownloadUrl(reveal.left_download_url),
-                    allowed: reveal.left_download_allowed,
-                    picked: preferred === "left",
-                  },
-                  {
-                    side: "right" as const,
-                    label: "Clip B",
-                    model: reveal.right_model,
-                    url: rightUrl,
-                    downloadUrl: resolveDownloadUrl(reveal.right_download_url),
-                    allowed: reveal.right_download_allowed,
-                    picked: preferred === "right",
-                  },
-                ]
-              ).map((item) => (
-                <div
-                  key={item.side}
-                  className={[
-                    "rounded-2xl border p-4 space-y-3 bg-[var(--surface)]",
-                    item.picked ? "border-[var(--accent)]" : "border-[var(--border)]",
-                  ].join(" ")}
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-xs font-semibold uppercase text-[var(--ink-soft)]">
-                      {item.label}
-                    </span>
-                    {item.picked && (
-                      <span className="rounded-full bg-[var(--accent-soft)] px-2 py-0.5 text-[11px] font-medium text-[var(--accent)]">
-                        Your pick
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                {(
+                  [
+                    {
+                      side: "left" as const,
+                      label: "Voice A",
+                      model: reveal.left_model,
+                      url: leftUrl,
+                      downloadUrl: resolveDownloadUrl(reveal.left_download_url),
+                      allowed: reveal.left_download_allowed,
+                      picked: preferred === "left",
+                    },
+                    {
+                      side: "right" as const,
+                      label: "Voice B",
+                      model: reveal.right_model,
+                      url: rightUrl,
+                      downloadUrl: resolveDownloadUrl(reveal.right_download_url),
+                      allowed: reveal.right_download_allowed,
+                      picked: preferred === "right",
+                    },
+                  ]
+                ).map((item) => (
+                  <div
+                    key={item.side}
+                    className={[
+                      "rounded-2xl border p-4 space-y-3 bg-[var(--surface)]",
+                      item.picked ? "border-[var(--accent)]" : "border-[var(--border)]",
+                    ].join(" ")}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-semibold uppercase text-[var(--ink-soft)]">
+                        {item.label}
                       </span>
+                      {item.picked && (
+                        <span className="rounded-full bg-[var(--accent-soft)] px-2 py-0.5 text-[11px] font-medium text-[var(--accent)]">
+                          Your pick
+                        </span>
+                      )}
+                    </div>
+                    <div className="font-mono text-base font-semibold text-[var(--ink)]">
+                      {item.model}
+                    </div>
+                    <AudioPlayerCard
+                      id={`reveal-${item.side}`}
+                      label={item.label}
+                      src={item.url}
+                      isActive={activeAudio === `reveal-${item.side}`}
+                      listened={true}
+                      compact
+                      onPlayRequest={setActiveAudio}
+                      onListened={() => {}}
+                    />
+                    {item.allowed && item.downloadUrl ? (
+                      <a
+                        id={`download-${item.side}`}
+                        href={item.downloadUrl}
+                        className={[
+                          "w-full inline-flex items-center justify-center gap-2 rounded-xl px-4 py-3 text-sm font-medium transition-colors",
+                          item.picked
+                            ? "bg-[var(--accent)] text-white hover:bg-[var(--accent-hover)]"
+                            : "bg-[var(--ink)] text-white hover:bg-[var(--accent)]",
+                        ].join(" ")}
+                      >
+                        <Download className="h-4 w-4" /> Download WAV
+                      </a>
+                    ) : (
+                      <p className="text-xs text-[var(--ink-soft)] text-center py-2">
+                        Download disabled under model preview terms.
+                      </p>
                     )}
                   </div>
-                  <div className="font-mono text-base font-semibold text-[var(--ink)]">
-                    {item.model}
-                  </div>
-                  <AudioPlayerCard
-                    id={`reveal-${item.side}`}
-                    label={item.label}
-                    src={item.url}
-                    isActive={activeAudio === `reveal-${item.side}`}
-                    listened={true}
-                    compact
-                    onPlayRequest={setActiveAudio}
-                    onListened={() => {}}
-                  />
-                  {item.allowed && item.downloadUrl ? (
-                    <a
-                      id={`download-${item.side}`}
-                      href={item.downloadUrl}
-                      className={[
-                        "w-full inline-flex items-center justify-center gap-2 rounded-xl px-4 py-3 text-sm font-medium transition-colors",
-                        item.picked
-                          ? "bg-[var(--accent)] text-white hover:bg-[var(--accent-hover)]"
-                          : "bg-[var(--ink)] text-white hover:bg-[var(--accent)]",
-                      ].join(" ")}
-                    >
-                      <Download className="h-4 w-4" /> Download WAV
-                    </a>
-                  ) : (
-                    <p className="text-xs text-[var(--ink-soft)] text-center py-2">
-                      Download disabled under model preview terms.
-                    </p>
-                  )}
-                </div>
-              ))}
-            </div>
+                ))}
+              </div>
 
-            <div className="rounded-xl border border-[var(--border)] bg-[var(--surface-muted)] px-4 py-3 text-xs text-[var(--ink-muted)] leading-relaxed">
-              <strong className="text-[var(--ink)]">Credit model (vision):</strong> When companies
-              fund voice evaluations on Voxora, 50% of the evaluation value returns to testers as
-              free TTS credits. No cash payments are active in this hackathon build.
-            </div>
+              <div className="rounded-xl border border-[var(--border)] bg-[var(--surface-muted)] px-4 py-3 text-xs text-[var(--ink-muted)] leading-relaxed">
+                <strong className="text-[var(--ink)]">Credit model:</strong> When companies fund
+                voice evaluations on Voxona, 50% of the evaluation value returns to reviewers as
+                free TTS credits. Payouts are not active in this preview.
+              </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <button
-                type="button"
-                id="reveal-another-btn"
-                onClick={() => {
-                  resetEvalState();
-                  setScreen("choose");
-                }}
-                className="inline-flex items-center justify-center gap-2 rounded-xl bg-[var(--ink)] px-5 py-3.5 text-sm font-medium text-white hover:bg-[var(--accent)] transition-colors cursor-pointer"
-              >
-                Create or rate another
-              </button>
-              <button
-                type="button"
-                id="reveal-dashboard-btn"
-                onClick={() => setScreen("dashboard")}
-                className="inline-flex items-center justify-center gap-2 rounded-xl border border-[var(--border-strong)] bg-[var(--surface)] px-5 py-3.5 text-sm font-medium text-[var(--ink)] hover:border-[var(--ink)] transition-colors cursor-pointer"
-              >
-                <BarChart3 className="h-4 w-4" /> View live dashboard
-              </button>
-            </div>
-          </section>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <button
+                  type="button"
+                  id="reveal-another-btn"
+                  onClick={() => {
+                    resetEvalState();
+                    setScreen("choose");
+                  }}
+                  className="inline-flex items-center justify-center gap-2 rounded-xl bg-[var(--ink)] px-5 py-3.5 text-sm font-medium text-white hover:bg-[var(--accent)] transition-colors cursor-pointer"
+                >
+                  Generate another
+                </button>
+                <button
+                  type="button"
+                  id="reveal-dashboard-btn"
+                  onClick={() => setScreen("dashboard")}
+                  className="inline-flex items-center justify-center gap-2 rounded-xl border border-[var(--border-strong)] bg-[var(--surface)] px-5 py-3.5 text-sm font-medium text-[var(--ink)] hover:border-[var(--ink)] transition-colors cursor-pointer"
+                >
+                  <BarChart3 className="h-4 w-4" /> View live dashboard
+                </button>
+              </div>
+            </section>
+          </>
         )}
 
-        {/* 6. DASHBOARD (frontend-unlocked after 1+ rating) */}
-        {screen === "dashboard" && (
-          <DashboardView onBack={() => setScreen("choose")} />
-        )}
+        {/* 6. DASHBOARD (frontend-unlocked after 1+ review) */}
+        {screen === "dashboard" && <DashboardView onBack={() => setScreen("choose")} />}
       </main>
     </div>
   );
