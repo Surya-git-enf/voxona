@@ -60,7 +60,7 @@ VOXONA_FALLBACKS = {
     p["language"]: p["text"] for p in _PROMPTS if p.get("category") == "voxona"
 }
 
-METRICS = ["quality", "language", "slang", "pronunciation", "emotion", "pacing", "overall"]
+METRICS = ["quality", "language", "slang", "pronunciation", "overall"]
 
 LanguageCode = Literal["hi", "te", "ta", "kn", "ml", "bn", "gu", "mr", "pa", "od", "en"]
 
@@ -135,9 +135,10 @@ class Rating(BaseModel):
     language: int = Field(ge=1, le=5)
     slang: int = Field(ge=1, le=5)
     pronunciation: int = Field(ge=1, le=5)
-    emotion: int = Field(ge=1, le=5)
-    pacing: int = Field(ge=1, le=5)
     overall: int = Field(ge=1, le=5)
+    # Optional legacy fields so older cached clients do not fail validation
+    emotion: int | None = Field(default=None, ge=1, le=5)
+    pacing: int | None = Field(default=None, ge=1, le=5)
 
 
 class Submit(BaseModel):
@@ -578,7 +579,10 @@ def submit(s: Submit, request: Request):
         .update(
             {
                 "preferred": {"left": l, "right": r, "none": "none"}[s.preferred],
-                "ratings": {l: s.left.model_dump(), r: s.right.model_dump()},
+                "ratings": {
+                    l: {k: getattr(s.left, k) for k in METRICS},
+                    r: {k: getattr(s.right, k) for k in METRICS},
+                },
                 "tags": {l: s.left_tags, r: s.right_tags},
                 "note": s.note,
                 "submitted_at": datetime.now(timezone.utc).isoformat(),
@@ -774,17 +778,82 @@ def dashboard():
     cats = group(data, "category")
     gap = {k: v["models"][a]["win_rate"] - v["models"][b]["win_rate"] for k, v in cats.items()}
     total = stats(data)
+    winner = None
     insight = "No comparisons yet."
-    if data and gap:
-        best, worst = max(gap, key=gap.get), min(gap, key=gap.get)
-        insight = (
-            f"{a} wins {total['models'][a]['win_rate']:.0%} of {len(data)} comparisons. "
-            f"Win-rate gap over {b} is highest on {best} ({gap[best]*100:+.0f} points) "
-            f"and lowest on {worst} ({gap[worst]*100:+.0f} points)."
-        )
+    if data:
+        a_wr, b_wr = total["models"][a]["win_rate"], total["models"][b]["win_rate"]
+        a_ov, b_ov = total["models"][a]["overall"], total["models"][b]["overall"]
+        if a_wr > b_wr:
+            winner = {
+                "model": a,
+                "runner_up": b,
+                "win_rate": round(a_wr, 4),
+                "runner_up_win_rate": round(b_wr, 4),
+                "avg_overall": a_ov,
+                "runner_up_overall": b_ov,
+                "tied": False,
+                "based_on": "win_rate",
+            }
+        elif b_wr > a_wr:
+            winner = {
+                "model": b,
+                "runner_up": a,
+                "win_rate": round(b_wr, 4),
+                "runner_up_win_rate": round(a_wr, 4),
+                "avg_overall": b_ov,
+                "runner_up_overall": a_ov,
+                "tied": False,
+                "based_on": "win_rate",
+            }
+        elif a_ov > b_ov:
+            winner = {
+                "model": a,
+                "runner_up": b,
+                "win_rate": round(a_wr, 4),
+                "runner_up_win_rate": round(b_wr, 4),
+                "avg_overall": a_ov,
+                "runner_up_overall": b_ov,
+                "tied": False,
+                "based_on": "overall",
+            }
+        elif b_ov > a_ov:
+            winner = {
+                "model": b,
+                "runner_up": a,
+                "win_rate": round(b_wr, 4),
+                "runner_up_win_rate": round(a_wr, 4),
+                "avg_overall": b_ov,
+                "runner_up_overall": a_ov,
+                "tied": False,
+                "based_on": "overall",
+            }
+        else:
+            winner = {
+                "model": None,
+                "runner_up": None,
+                "win_rate": round(a_wr, 4),
+                "runner_up_win_rate": round(b_wr, 4),
+                "avg_overall": a_ov,
+                "runner_up_overall": b_ov,
+                "tied": True,
+                "based_on": "tie",
+            }
+        if gap:
+            best, worst = max(gap, key=gap.get), min(gap, key=gap.get)
+            lead_text = (
+                f"{winner['model']} leads ({winner['win_rate']:.0%} wins, {winner['avg_overall']:.2f}/5 overall)"
+                if not winner["tied"]
+                else f"{a} and {b} are tied ({a_wr:.0%} wins each, {a_ov:.2f}/5 overall)"
+            )
+            insight = (
+                f"{lead_text} across {len(data)} comparisons. "
+                f"{a} vs {b} gap is highest on {best} ({gap[best]*100:+.0f} pts) "
+                f"and lowest on {worst} ({gap[worst]*100:+.0f} pts)."
+            )
     return {
         **total,
         "testers": len({c["tester_id"] for c in data}),
+        "winner": winner,
         "insight": insight,
         "preliminary": len(data) < 30,
         "languages": group(data, "language"),

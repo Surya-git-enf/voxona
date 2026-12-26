@@ -265,8 +265,6 @@ def sample_rating(score=4):
         "language": score,
         "slang": score,
         "pronunciation": score,
-        "emotion": score,
-        "pacing": score,
         "overall": score,
     }
 
@@ -423,12 +421,15 @@ def test_generate_blind_eval_download_gate_and_credits(reset_state):
     assert "private tester note" not in dash_text
     assert dash["preliminary"] is True
     assert dash["count"] == 1
+    assert dash["winner"]["model"] == sbody["left_model"]
+    assert dash["winner"]["tied"] is False
+    assert dash["winner"]["win_rate"] == 1.0
 
     # Export requires X-Admin-Key
     assert client.get("/api/export").status_code == 401
     exp = client.get("/api/export", headers={"X-Admin-Key": "secret-admin-key"})
     assert exp.status_code == 200
-    assert "quality,language,slang,pronunciation,emotion,pacing,overall" in exp.text
+    assert "quality,language,slang,pronunciation,overall" in exp.text
     assert "private tester note" in exp.text
 
 
