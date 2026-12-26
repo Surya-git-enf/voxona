@@ -10,7 +10,15 @@ import pathlib
 import time
 import uuid
 
-from app.db import MODELS, db, get_sarvam_client
+from app.db import (
+    MODELS,
+    TTS_ENABLE_PREPROCESSING,
+    TTS_PACE,
+    TTS_SAMPLE_RATE,
+    TTS_TEMPERATURE,
+    db,
+    get_sarvam_client,
+)
 from app.main import prepare_text_for_model
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
@@ -23,9 +31,14 @@ def synth(client, prompt: dict, model: str, speaker: str) -> bytes:
         "language_code": f"{prompt['language']}-IN",
         "model": model,
         "speaker": speaker,
+        "speech_sample_rate": TTS_SAMPLE_RATE,
+        "pace": TTS_PACE,
     }
     if model == "bulbul:v4-pro":
         kwargs["request_options"] = {"timeout_in_seconds": 90}
+    else:
+        kwargs["enable_preprocessing"] = TTS_ENABLE_PREPROCESSING
+        kwargs["temperature"] = TTS_TEMPERATURE
     last_err = None
     for attempt in range(4):
         try:

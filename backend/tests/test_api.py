@@ -185,14 +185,40 @@ class FakeDB:
 class FakeSarvam:
     def __init__(self):
         self.calls = []
+        self.call_kwargs = []
         self.chat_calls = []
         self.chat_reply = "Wait... are we seriously skipping gym again?! Haha, fine — 2027 starts tomorrow!"
         self.chat_fail = False
         self.text_to_speech = SimpleNamespace(convert=self._convert)
         self.chat = SimpleNamespace(completions_v2=self._chat_v2)
 
-    def _convert(self, *, text, language_code, model, speaker, request_options=None):
+    def _convert(
+        self,
+        *,
+        text,
+        language_code,
+        model,
+        speaker,
+        speech_sample_rate=None,
+        pace=None,
+        enable_preprocessing=None,
+        temperature=None,
+        request_options=None,
+    ):
         self.calls.append((text, language_code, model, speaker))
+        self.call_kwargs.append(
+            {
+                "text": text,
+                "language_code": language_code,
+                "model": model,
+                "speaker": speaker,
+                "speech_sample_rate": speech_sample_rate,
+                "pace": pace,
+                "enable_preprocessing": enable_preprocessing,
+                "temperature": temperature,
+                "request_options": request_options,
+            }
+        )
         audio = base64.b64encode(f"RIFF-{model}-{speaker}".encode()).decode()
         return SimpleNamespace(audios=[audio])
 
@@ -252,7 +278,7 @@ def test_health_and_voices():
     assert [v["id"] for v in hi_voices] == ["ritu-hi", "simran-hi", "ratan-hi", "shubh-hi"]
     assert all(v["gender"] in ("female", "male") and v["emotion"] for v in hi_voices)
     te_voices = client.get("/api/voices", params={"language": "te"}).json()
-    assert [v["id"] for v in te_voices] == ["kavitha-te", "harika-te", "charan-te", "raviteja-te"]
+    assert [v["id"] for v in te_voices] == ["kavitha-te", "pooja-te", "charan-te", "raviteja-te"]
 
 
 def test_all_11_languages_and_odia_code(reset_state):
@@ -335,6 +361,11 @@ def test_generate_blind_eval_download_gate_and_credits(reset_state):
     assert body["remaining_today"] == 1
     assert len(fake_sarvam.calls) == 2
     assert all(c[1] == "hi-IN" for c in fake_sarvam.calls)
+    for kw in fake_sarvam.call_kwargs:
+        assert kw["speech_sample_rate"] == 48000
+        assert kw["enable_preprocessing"] is True
+        assert kw["pace"] == 1.0
+        assert kw["temperature"] == 0.65
 
     cid = body["comparison_id"]
 
@@ -477,40 +508,44 @@ def test_script_writer_and_refiner(reset_state, monkeypatch):
     # Empty refine rejected
     assert client.post("/api/script", json={"language": "hi", "mode": "refine", "text": "  "}).status_code == 400
 
-    # Generate strips tags when USES_PRO_TAGS is False
+    # Generate strips tags and cleans choppy ellipses / '?!' when USES_PRO_TAGS is False
     monkeypatch.setattr(main_mod, "USES_PRO_TAGS", False)
-    fake_sarvam.chat_reply = '"<excited> Wait... are we seriously doing this?! [LAUGH] Happy 2027!"'
-    g = client.post("/api/script", json={"language": "en", "mode": "generate", "vibe": "seasonal"})
+    fake_sarvam.chat_reply = '"<excited> Listen... Voxona lets you compare two voices?! [LAUGH] Pick your favorite."'
+    g = client.post("/api/script", json={"language": "en", "mode": "generate"})
     assert g.status_code == 200
     body = g.json()
     assert body["model"] == "sarvam-105b-conversations"
     assert body["tags_used"] is False
     assert "<" not in body["text"] and "[" not in body["text"]
-    assert "Wait... are we seriously doing this?!" in body["text"]
+    assert "..." not in body["text"] and "?!" not in body["text"]
+    assert "Listen, Voxona lets you compare two voices! Pick your favorite." == body["text"]
+    assert "Voxona" in fake_sarvam.chat_calls[-1][1][0]["content"]
 
-    # Refine preserves user intent and passes prompt to sarvam-105b-conversations
-    fake_sarvam.chat_reply = "NO, for real this time — we are shipping Voxona before midnight!"
+    # Refine preserves user intent and passes prompt editor instructions to sarvam-105b-conversations
+    fake_sarvam.chat_reply = "We are testing Voxona tonight, and comparing both voices side by side."
     r = client.post(
         "/api/script",
-        json={"language": "en", "mode": "refine", "text": "[excited] we are shipping voxona tonight"},
+        json={"language": "en", "mode": "refine", "text": "[excited] we are testing voxona tonight... comparing both voices!!!"},
     )
     assert r.status_code == 200
-    assert r.json()["text"] == "NO, for real this time — we are shipping Voxona before midnight!"
+    assert r.json()["text"] == "We are testing Voxona tonight, and comparing both voices side by side."
     assert fake_sarvam.chat_calls[-1][0] == "sarvam-105b-conversations"
 
     # Pro mode keeps tags
     monkeypatch.setattr(main_mod, "USES_PRO_TAGS", True)
-    fake_sarvam.chat_reply = "<happy> Happy New Year! [LAUGH]"
+    fake_sarvam.chat_reply = "<happy> Try Voxona today. [LAUGH]"
     p = client.post("/api/script", json={"language": "en", "mode": "generate"})
     assert p.status_code == 200
     assert p.json()["tags_used"] is True
     assert "<happy>" in p.json()["text"] and "[LAUGH]" in p.json()["text"]
 
-    # Generate falls back gracefully to curated seasonal prompt on LLM error
+    # Generate falls back gracefully to curated short Voxona prompt on LLM error
     monkeypatch.setattr(main_mod, "USES_PRO_TAGS", False)
     fake_sarvam.chat_fail = True
     fb = client.post("/api/script", json={"language": "hi", "mode": "generate"})
     assert fb.status_code == 200
     assert fb.json()["model"] == "curated-fallback"
     assert "<" not in fb.json()["text"] and "[" not in fb.json()["text"]
-    assert len(fb.json()["text"]) > 40
+    assert "..." not in fb.json()["text"]
+    assert "Voxona" in fb.json()["text"]
+    assert 40 < len(fb.json()["text"]) <= 200

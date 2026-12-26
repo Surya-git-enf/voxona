@@ -27,6 +27,10 @@ from .db import (
     MODELS,
     SCRIPT_MODEL,
     SUPABASE_URL,
+    TTS_ENABLE_PREPROCESSING,
+    TTS_PACE,
+    TTS_SAMPLE_RATE,
+    TTS_TEMPERATURE,
     USER_DAILY_GEN_LIMIT,
     USES_PRO_TAGS,
     db,
@@ -52,8 +56,8 @@ with open(os.path.join(_BACKEND_DIR, "voices.json"), encoding="utf-8") as f:
     VOICES = json.load(f)
 with open(os.path.join(_BACKEND_DIR, "prompts.json"), encoding="utf-8") as f:
     _PROMPTS = json.load(f)
-SEASONAL_FALLBACKS = {
-    p["language"]: p["text"] for p in _PROMPTS if p.get("category") == "seasonal"
+VOXONA_FALLBACKS = {
+    p["language"]: p["text"] for p in _PROMPTS if p.get("category") == "voxona"
 }
 
 METRICS = ["quality", "language", "slang", "pronunciation", "emotion", "pacing", "overall"]
@@ -220,9 +224,14 @@ def _synth_tts(sarvam, text: str, language: str, model: str, speaker: str) -> by
         "language_code": f"{language}-IN",
         "model": model,
         "speaker": speaker,
+        "speech_sample_rate": TTS_SAMPLE_RATE,
+        "pace": TTS_PACE,
     }
     if model == "bulbul:v4-pro":
         kwargs["request_options"] = {"timeout_in_seconds": 90}
+    else:
+        kwargs["enable_preprocessing"] = TTS_ENABLE_PREPROCESSING
+        kwargs["temperature"] = TTS_TEMPERATURE
     r = sarvam.text_to_speech.convert(**kwargs)
     return base64.b64decode(r.audios[0])
 
@@ -252,7 +261,7 @@ def voices(language: LanguageCode):
     ]
 
 
-def _clean_script_output(raw: str, allow_tags: bool, max_chars: int = 450) -> str:
+def _clean_script_output(raw: str, allow_tags: bool, max_chars: int = 420) -> str:
     text = raw.strip()
     if text.startswith("```"):
         text = re.sub(r"^```[a-zA-Z]*\s*|\s*```$", "", text).strip()
@@ -260,11 +269,25 @@ def _clean_script_output(raw: str, allow_tags: bool, max_chars: int = 450) -> st
         text = text[1:-1].strip()
     if not allow_tags:
         text = _TAG_PATTERN.sub(" ", text)
+    # Remove choppy ellipses / excessive punctuation that make Bulbul sound robotic
+    text = text.replace("...", ",").replace("…", ",")
+    text = re.sub(r"[!?]{2,}", "!", text)
+    text = re.sub(r",\s*,+", ",", text)
+    text = re.sub(r"\s+([,!?।.])", r"\1", text)
     text = re.sub(r"\s{2,}", " ", text).strip()
     if len(text) > max_chars:
         cut = text[:max_chars].rsplit(" ", 1)[0]
-        text = (cut or text[:max_chars]).rstrip(",;:-— ") + "!"
+        text = (cut or text[:max_chars]).rstrip(",;:-— ") + "."
     return text
+
+
+_VOXONA_ANGLES = [
+    "generating two voices reading the same line side by side, rating the one that sounds human, and downloading the clean WAV free",
+    "testing real Indian accents, names, numbers, and natural code-mixed English across eleven languages with zero sign-up",
+    "helping creators and developers pick the most natural voice for reels, ads, and voice apps before downloading the audio",
+    "comparing how naturally two voice models handle everyday speech, clear pauses, and pronunciation",
+    "turning a single line of text into studio-clear Indian speech in seconds, picking your favorite take, and saving it free",
+]
 
 
 @app.post("/api/script")
@@ -277,50 +300,47 @@ def write_or_refine_script(req: ScriptRequest, request: Request):
         raise HTTPException(400, "Enter some text first to refine it.")
 
     tag_rule = (
-        "You MAY include a few inline Sarvam Bulbul v4 Pro tags like <happy>, <excited>, <whisper>, <sarcastic>, <sad>, [LAUGH], or [SIGH] where natural."
+        "You may include at most 1–2 subtle Bulbul v4 Pro tags like <happy> or <warm> if natural."
         if USES_PRO_TAGS
         else (
-            "Do NOT output ANY bracket or angle tags (no [laughing], no <happy>, no SSML, no stage directions). "
-            "Trigger emotion strictly through punctuation and spoken phrasing: pauses with '...' or '—', "
-            "punchy exclamations '!', rhetorical questions '?!', occasional ALL-CAPS emphasis on 1-2 English words "
-            "(like 'NO, seriously!'), and natural spoken laughs/fillers in the native script (like 'Haha,' or 'हाहा,' or 'హహ,')."
+            "Do NOT include ANY bracket tags, angle tags, emojis, ALL-CAPS words, '...', '—', or '?!'. "
+            "Use ONLY clean natural punctuation: commas for short breaths and periods (or । for Hindi/Marathi/Bengali/Punjabi/Odia) "
+            "between short sentences. That makes text-to-speech sound warm and human instead of choppy or robotic."
         )
     )
 
     if req.mode == "generate":
-        vibe_desc = {
-            "seasonal": "hilarious, cozy, dramatic late-December 2026 Christmas / New Year's Eve Gen Z vibe (winter blankets, biryani/chai/coffee cravings, broken 2026 resolutions, 2027 comeback energy)",
-            "genz": "punchy Gen Z everyday voice note with relatable slang and funny mood shifts",
-            "ad": "high-energy, warm Indian festive promo script",
-            "story": "vivid, emotional short story teaser with suspense and warmth",
-            "funny": "playful, sarcastic mini-rant that makes the listener laugh out loud",
-        }[req.vibe]
+        angle = random.choice(_VOXONA_ANGLES)
         system_msg = (
-            f"You write short spoken voice-over scripts for {lang_name} text-to-speech. "
-            f"Use authentic native {lang_name} script for Indic words, mixing natural English words the way young Indians actually talk. "
-            f"Write 2 to 4 punchy sentences (180 to 320 characters total, strictly under 420 characters). "
-            f"Make it feel wild, real, expressive, and fun to hear aloud — never robotic or formal. {tag_rule} "
-            f"Return ONLY the spoken script with zero quotes, titles, or explanations."
+            f"You write ultra-clean, natural spoken voice-over lines about Voxona, an AI voice lab with Sarvam AI. "
+            f"Language: {lang_name}. Write Indic words strictly in native {lang_name} script (keep English words like Voxona, audio, download, voice in Latin letters only where natural). "
+            f"STRICT LENGTH: 1 to 2 short sentences that take 8 to 15 seconds to speak aloud (roughly 95 to 165 characters). "
+            f"Tone: warm, calm, clear, confident, and human — like a real studio narrator or friendly creator. NO slang spam, NO holidays/Christmas/New Year, NO exaggerated hype. "
+            f"{tag_rule} "
+            f"Return ONLY the spoken line with zero quotes, labels, or explanations."
         )
-        user_msg = f"Write a fresh {lang_name} voice script with a {vibe_desc}."
-        temp = 0.88
+        user_msg = f"Write one crisp 12-second {lang_name} voice line about Voxona focusing on: {angle}."
+        temp = 0.7
+        out_cap = 200
     else:
         system_msg = (
-            f"You are an expert voice director refining a {lang_name} text-to-speech script so it sounds natural, emotional, and human — never robotic. "
-            f"Keep the user's exact meaning and language (native {lang_name} script for Indic words, natural English code-mix allowed). "
-            f"If the input has informal cues like [excited], [whispering], [laughing], or [sigh], convert them into natural spoken phrasing and punctuation. "
-            f"Stay strictly under 420 characters. {tag_rule} "
-            f"Return ONLY the refined spoken script with zero quotes or explanations."
+            f"You are a voice-over prompt editor preparing {lang_name} text for Sarvam Bulbul text-to-speech so it sounds warm, natural, and human — never robotic. "
+            f"Keep the user's exact meaning and language (native {lang_name} script for Indic words, Latin script for English words). "
+            f"Fix run-on sentences, remove robotic filler, strip any bracket/angle cues or emojis, replace choppy '...' or '!!!' with clean commas and short sentences, and keep it concise (ideally under 15 seconds spoken). "
+            f"{tag_rule} "
+            f"Return ONLY the refined spoken text with zero quotes or explanations."
         )
-        user_msg = f"Refine this script for expressive speech:\n{raw_text}"
-        temp = 0.55
+        user_msg = f"Refine this text so it sounds like a real human speaking:\n{raw_text}"
+        temp = 0.45
+        out_cap = 420
 
     sarvam = get_sarvam_client()
     if sarvam is None:
         if req.mode == "generate":
             fallback = _clean_script_output(
-                SEASONAL_FALLBACKS.get(req.language, SEASONAL_FALLBACKS["en"]),
+                VOXONA_FALLBACKS.get(req.language, VOXONA_FALLBACKS["en"]),
                 allow_tags=USES_PRO_TAGS,
+                max_chars=out_cap,
             )
             return {"text": fallback, "model": "curated", "mode": req.mode, "tags_used": USES_PRO_TAGS}
         raise HTTPException(503, "Script refiner is not configured on this server.")
@@ -333,11 +353,11 @@ def write_or_refine_script(req: ScriptRequest, request: Request):
                 {"role": "user", "content": user_msg},
             ],
             temperature=temp,
-            max_tokens=260,
+            max_tokens=160 if req.mode == "generate" else 220,
             request_options={"timeout_in_seconds": 25},
         )
         content = resp.choices[0].message.content or ""
-        cleaned = _clean_script_output(content, allow_tags=USES_PRO_TAGS)
+        cleaned = _clean_script_output(content, allow_tags=USES_PRO_TAGS, max_chars=out_cap)
         if len(cleaned) < 5:
             raise ValueError("Empty response from script model")
         return {
@@ -349,8 +369,9 @@ def write_or_refine_script(req: ScriptRequest, request: Request):
     except Exception as e:
         if req.mode == "generate":
             fallback = _clean_script_output(
-                SEASONAL_FALLBACKS.get(req.language, SEASONAL_FALLBACKS["en"]),
+                VOXONA_FALLBACKS.get(req.language, VOXONA_FALLBACKS["en"]),
                 allow_tags=USES_PRO_TAGS,
+                max_chars=out_cap,
             )
             return {"text": fallback, "model": "curated-fallback", "mode": req.mode, "tags_used": USES_PRO_TAGS}
         raise HTTPException(502, f"Could not refine script right now: {e}") from e
