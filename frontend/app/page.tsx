@@ -11,7 +11,9 @@ import {
   Loader2,
   Lock,
   Mic,
+  RotateCcw,
   Shuffle,
+  SlidersHorizontal,
   Sparkles,
   Wand2,
 } from "lucide-react";
@@ -23,6 +25,7 @@ import { SnowScratchReveal } from "@/components/SnowScratchReveal";
 import {
   fetchLanguages,
   fetchNextBenchmark,
+  fetchPublicConfig,
   fetchVoices,
   fetchWallet,
   generateCustomPair,
@@ -64,6 +67,15 @@ const EMPTY_RATINGS: RatingsState = {
 };
 
 const MAX_CHARS = 500;
+const SAMPLE_RATES = [8000, 16000, 22050, 24000, 32000, 44100, 48000];
+const DEFAULT_VOICE_SETTINGS = {
+  pace: 1.0,
+  pitch: 0.0,
+  loudness: 1.0,
+  temperature: 0.65,
+  sampleRate: 48000,
+  enablePreprocessing: true,
+};
 
 function countRated(r: RatingsState): number {
   return METRIC_META.filter((m) => r[m.key] !== null).length;
@@ -92,6 +104,18 @@ export default function HomePage() {
   const [loadingVoices, setLoadingVoices] = useState(false);
   const [voiceError, setVoiceError] = useState<string | null>(null);
   const [voiceReload, setVoiceReload] = useState(0);
+
+  // Voice tuning settings (collapsed by default)
+  const [showSettings, setShowSettings] = useState(false);
+  const [pace, setPace] = useState(DEFAULT_VOICE_SETTINGS.pace);
+  const [pitch, setPitch] = useState(DEFAULT_VOICE_SETTINGS.pitch);
+  const [loudness, setLoudness] = useState(DEFAULT_VOICE_SETTINGS.loudness);
+  const [temperature, setTemperature] = useState(DEFAULT_VOICE_SETTINGS.temperature);
+  const [sampleRate, setSampleRate] = useState(DEFAULT_VOICE_SETTINGS.sampleRate);
+  const [enablePreprocessing, setEnablePreprocessing] = useState(
+    DEFAULT_VOICE_SETTINGS.enablePreprocessing
+  );
+  const [dailyLimit, setDailyLimit] = useState<number | null>(null);
 
   const [customText, setCustomText] = useState("");
   const [busy, setBusy] = useState(false);
@@ -137,6 +161,20 @@ export default function HomePage() {
       })
       .catch(() => {
         // fallback list already set
+      });
+
+    fetchPublicConfig()
+      .then((cfg) => {
+        setDailyLimit(cfg.user_daily_limit);
+        setPace(cfg.defaults.pace);
+        setPitch(cfg.defaults.pitch);
+        setLoudness(cfg.defaults.loudness);
+        setTemperature(cfg.defaults.temperature);
+        setSampleRate(cfg.defaults.sample_rate);
+        setEnablePreprocessing(cfg.defaults.enable_preprocessing);
+      })
+      .catch(() => {
+        // keep defaults
       });
 
     if (id) {
@@ -324,6 +362,12 @@ export default function HomePage() {
         language,
         voice,
         text: trimmed,
+        pace,
+        pitch,
+        loudness,
+        temperature,
+        sample_rate: sampleRate,
+        enable_preprocessing: enablePreprocessing,
       });
       if (res.done) {
         setError("Nothing returned — please try again.");
@@ -735,13 +779,180 @@ export default function HomePage() {
                     {scriptModelLabel
                       ? scriptModelLabel
                       : remainingToday !== null
-                        ? `${remainingToday} custom pairs left today`
-                        : "Script writer: Sarvam 105B Conversations · tuned for natural speech"}
+                        ? `${remainingToday}${dailyLimit ? `/${dailyLimit}` : ""} custom pairs left today`
+                        : dailyLimit
+                          ? `Up to ${dailyLimit} custom pairs/day · Sarvam 105B script writer`
+                          : "Script writer: Sarvam 105B Conversations · tuned for natural speech"}
                   </span>
                   <span className="font-mono tabular-nums">
                     {customText.length}/{MAX_CHARS}
                   </span>
                 </div>
+              </div>
+
+              {/* Optional collapsible voice settings (pace, pitch, loudness, sample rate, temperature) */}
+              <div className="pt-3 border-t border-[var(--border)] space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <button
+                    type="button"
+                    id="toggle-voice-settings-btn"
+                    onClick={() => setShowSettings((v) => !v)}
+                    className="inline-flex items-center gap-1.5 text-xs font-medium text-[var(--ink-muted)] hover:text-[var(--ink)] cursor-pointer"
+                  >
+                    <SlidersHorizontal className="h-3.5 w-3.5 text-[var(--accent)]" />
+                    Voice settings
+                    <span className="font-mono text-[10px] text-[var(--ink-soft)]">
+                      ({pace.toFixed(2)}× · {(sampleRate / 1000).toFixed(sampleRate % 1000 === 0 ? 0 : 1)} kHz)
+                    </span>
+                  </button>
+                  {showSettings && (
+                    <button
+                      type="button"
+                      id="reset-voice-settings-btn"
+                      onClick={() => {
+                        setPace(DEFAULT_VOICE_SETTINGS.pace);
+                        setPitch(DEFAULT_VOICE_SETTINGS.pitch);
+                        setLoudness(DEFAULT_VOICE_SETTINGS.loudness);
+                        setTemperature(DEFAULT_VOICE_SETTINGS.temperature);
+                        setSampleRate(DEFAULT_VOICE_SETTINGS.sampleRate);
+                        setEnablePreprocessing(DEFAULT_VOICE_SETTINGS.enablePreprocessing);
+                      }}
+                      className="inline-flex items-center gap-1 text-[11px] font-medium text-[var(--ink-soft)] hover:text-[var(--accent)] cursor-pointer"
+                    >
+                      <RotateCcw className="h-3 w-3" /> Reset
+                    </button>
+                  )}
+                </div>
+
+                {showSettings && (
+                  <div className="rounded-xl border border-[var(--border)] bg-[var(--bg)] p-3.5 space-y-3.5">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                      <label className="space-y-1 text-xs">
+                        <div className="flex justify-between">
+                          <span className="font-medium text-[var(--ink)]">Speed (pace)</span>
+                          <span className="font-mono text-[var(--ink-muted)] tabular-nums">
+                            {pace.toFixed(2)}×
+                          </span>
+                        </div>
+                        <input
+                          id="setting-pace"
+                          type="range"
+                          min={0.5}
+                          max={2.0}
+                          step={0.05}
+                          value={pace}
+                          onChange={(e) => setPace(parseFloat(e.target.value))}
+                          className="w-full accent-[var(--accent)]"
+                        />
+                        <div className="flex justify-between text-[10px] text-[var(--ink-soft)]">
+                          <span>0.5× slow</span>
+                          <span>2.0× fast</span>
+                        </div>
+                      </label>
+
+                      <label className="space-y-1 text-xs">
+                        <div className="flex justify-between">
+                          <span className="font-medium text-[var(--ink)]">Pitch</span>
+                          <span className="font-mono text-[var(--ink-muted)] tabular-nums">
+                            {pitch > 0 ? `+${pitch.toFixed(2)}` : pitch.toFixed(2)}
+                          </span>
+                        </div>
+                        <input
+                          id="setting-pitch"
+                          type="range"
+                          min={-0.5}
+                          max={0.5}
+                          step={0.05}
+                          value={pitch}
+                          onChange={(e) => setPitch(parseFloat(e.target.value))}
+                          className="w-full accent-[var(--accent)]"
+                        />
+                        <div className="flex justify-between text-[10px] text-[var(--ink-soft)]">
+                          <span>−0.5 deep</span>
+                          <span>+0.5 sharp</span>
+                        </div>
+                      </label>
+
+                      <label className="space-y-1 text-xs">
+                        <div className="flex justify-between">
+                          <span className="font-medium text-[var(--ink)]">Loudness</span>
+                          <span className="font-mono text-[var(--ink-muted)] tabular-nums">
+                            {loudness.toFixed(2)}
+                          </span>
+                        </div>
+                        <input
+                          id="setting-loudness"
+                          type="range"
+                          min={0.1}
+                          max={2.5}
+                          step={0.1}
+                          value={loudness}
+                          onChange={(e) => setLoudness(parseFloat(e.target.value))}
+                          className="w-full accent-[var(--accent)]"
+                        />
+                        <div className="flex justify-between text-[10px] text-[var(--ink-soft)]">
+                          <span>0.1 quiet</span>
+                          <span>2.5 loud</span>
+                        </div>
+                      </label>
+
+                      <label className="space-y-1 text-xs">
+                        <div className="flex justify-between">
+                          <span className="font-medium text-[var(--ink)]">Expressiveness</span>
+                          <span className="font-mono text-[var(--ink-muted)] tabular-nums">
+                            {temperature.toFixed(2)}
+                          </span>
+                        </div>
+                        <input
+                          id="setting-temperature"
+                          type="range"
+                          min={0.01}
+                          max={1.0}
+                          step={0.05}
+                          value={temperature}
+                          onChange={(e) => setTemperature(parseFloat(e.target.value))}
+                          className="w-full accent-[var(--accent)]"
+                        />
+                        <div className="flex justify-between text-[10px] text-[var(--ink-soft)]">
+                          <span>0.01 steady</span>
+                          <span>1.0 varied</span>
+                        </div>
+                      </label>
+                    </div>
+
+                    <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-[var(--border)]">
+                      <label className="flex items-center gap-2 text-xs">
+                        <span className="font-medium text-[var(--ink)]">Sample rate</span>
+                        <select
+                          id="setting-sample-rate"
+                          value={sampleRate}
+                          onChange={(e) => setSampleRate(Number(e.target.value))}
+                          className="rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2.5 py-1 font-mono text-xs text-[var(--ink)]"
+                        >
+                          {SAMPLE_RATES.map((sr) => (
+                            <option key={sr} value={sr}>
+                              {sr === 48000 ? "48 kHz (studio)" : sr === 44100 ? "44.1 kHz (CD)" : `${sr / 1000} kHz`}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+
+                      <label className="flex items-center gap-2 text-xs text-[var(--ink-muted)] cursor-pointer">
+                        <input
+                          id="setting-preprocessing"
+                          type="checkbox"
+                          checked={enablePreprocessing}
+                          onChange={(e) => setEnablePreprocessing(e.target.checked)}
+                          className="h-3.5 w-3.5 accent-[var(--accent)]"
+                        />
+                        <span>Normalize numbers &amp; English</span>
+                      </label>
+                    </div>
+                    <p className="text-[10px] text-[var(--ink-soft)]">
+                      Applied identically to both Voice A &amp; B for a fair comparison.
+                    </p>
+                  </div>
+                )}
               </div>
 
               {/* Compact consent (only full checkbox on first visit) */}

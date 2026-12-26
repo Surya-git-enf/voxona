@@ -65,11 +65,36 @@ export function fetchNextBenchmark(
   return request<BlindPairResponse>(`/api/next?${qs.toString()}`);
 }
 
+export type PublicConfig = {
+  max_chars: number;
+  user_daily_limit: number;
+  sample_rates: number[];
+  defaults: {
+    pace: number;
+    pitch: number;
+    loudness: number;
+    temperature: number;
+    sample_rate: number;
+    enable_preprocessing: boolean;
+  };
+  challenger_count: number;
+};
+
+export function fetchPublicConfig(): Promise<PublicConfig> {
+  return request<PublicConfig>("/api/config");
+}
+
 export function generateCustomPair(payload: {
   tester_id: string;
   language: string;
   voice: string;
   text: string;
+  pace?: number;
+  pitch?: number;
+  loudness?: number;
+  temperature?: number;
+  sample_rate?: number;
+  enable_preprocessing?: boolean;
 }): Promise<BlindPairResponse> {
   return request<BlindPairResponse>("/api/generate", {
     method: "POST",
