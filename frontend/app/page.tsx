@@ -237,16 +237,16 @@ export default function HomePage() {
     setError(null);
     setScriptBusy("generate");
     try {
-      const res = await requestScript({ language, mode: "generate", vibe: "seasonal" });
+      const res = await requestScript({ language, mode: "generate" });
       setCustomText(res.text);
       setScriptModelLabel(
         res.model === "sarvam-105b-conversations"
           ? "Written by Sarvam 105B Conversations"
-          : "Seasonal script loaded"
+          : "Sample script loaded"
       );
     } catch {
       setCustomText(SAMPLE_SCRIPTS[language] || SAMPLE_SCRIPTS.hi);
-      setScriptModelLabel("Seasonal script loaded");
+      setScriptModelLabel("Sample script loaded");
     } finally {
       setScriptBusy(null);
     }
@@ -484,7 +484,7 @@ export default function HomePage() {
                 <div className="font-mono text-[11px] text-[var(--accent)] tabular-nums">01</div>
                 <div className="text-base font-semibold text-[var(--ink)]">Generate</div>
                 <p className="text-[11px] text-[var(--ink-soft)] leading-snug">
-                  Type a line or load a seasonal script
+                  Type a line or load a short Voxona sample
                 </p>
               </div>
               <div className="space-y-1">
@@ -804,7 +804,7 @@ export default function HomePage() {
                 Create your voice comparison
               </h1>
               <p className="text-sm text-[var(--ink-muted)]">
-                Type a line for your reel, ad, or New Year wish. Hear Voice A and Voice B, star
+                Type a short line for your reel, ad, or voice app. Hear Voice A and Voice B, star
                 both, and download the take you like best.
               </p>
             </div>
@@ -871,7 +871,7 @@ export default function HomePage() {
                   setCustomText(e.target.value);
                   if (scriptModelLabel) setScriptModelLabel(null);
                 }}
-                placeholder={`Write in native ${currentLang?.name || ""} script, or tap Try sample for a fresh seasonal New Year script…`}
+                placeholder={`Write in native ${currentLang?.name || ""} script, or tap Try sample for a short Voxona line…`}
                 className="w-full resize-none rounded-xl border border-[var(--border)] bg-[var(--bg)] p-3.5 text-base text-[var(--ink)] placeholder:text-[var(--ink-soft)] leading-relaxed"
               />
 
@@ -881,7 +881,7 @@ export default function HomePage() {
                     ? scriptModelLabel
                     : remainingToday !== null
                       ? `${remainingToday} custom pairs left today`
-                      : "Script writer: Sarvam 105B Conversations · punctuation-tuned for natural speech"}
+                      : "Script writer: Sarvam 105B Conversations · tuned for natural speech"}
                 </span>
                 <span className="font-mono tabular-nums">
                   {customText.length}/{MAX_CHARS}
@@ -909,10 +909,10 @@ export default function HomePage() {
             <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface-muted)] p-5 space-y-3">
               <div className="space-y-1">
                 <div className="text-sm font-semibold text-[var(--ink)]">
-                  Or try a seasonal benchmark prompt
+                  Or try a benchmark prompt
                 </div>
                 <p className="text-xs text-[var(--ink-muted)]">
-                  Compare tricky names, numbers, slang, and festive emotion without using your
+                  Compare tricky names, numbers, slang, and natural emotion without using your
                   daily generation limit.
                 </p>
               </div>
@@ -1084,7 +1084,7 @@ export default function HomePage() {
                 maxLength={500}
                 value={note}
                 onChange={(e) => setNote(e.target.value)}
-                placeholder="e.g. Great emotion shift, or awkward pronunciation on 2027…"
+                placeholder="e.g. Natural pacing, or awkward pronunciation on a name…"
                 className="w-full resize-none rounded-xl border border-[var(--border)] bg-[var(--surface)] p-3 text-sm text-[var(--ink)] placeholder:text-[var(--ink-soft)]"
               />
             </div>
@@ -1131,7 +1131,7 @@ export default function HomePage() {
                       Models revealed · Ready to download
                     </div>
                     <div className="text-xs opacity-85">
-                      Thanks for your honest review — enjoy the season!
+                      Thanks for your honest review.
                     </div>
                   </div>
                 </div>
