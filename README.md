@@ -119,8 +119,8 @@ npm run build
 | `SUPABASE_SERVICE_KEY` | Yes | Supabase `service_role` / secret key (never exposed to browser) |
 | `ALLOWED_ORIGINS` | Yes | Comma-separated origins, no trailing slash |
 | `ADMIN_KEY` | For `/api/export` | Secret matched via `X-Admin-Key` |
-| `MODEL_A` | No | `bulbul:v4-flash` (anchor model) |
-| `MODEL_B` | No | `bulbul:v4-pro` (default challenger alongside `bulbul:v3`) |
+| `MODEL_A` | No | `bulbul:v4-pro` (anchor — included in every comparison) |
+| `MODEL_B` | No | `bulbul:v4-flash` (default challenger alongside `bulbul:v3`) |
 | `CHALLENGER_MODELS` | No | Optional comma-separated challenger pool (e.g. `bulbul:v3,bulbul:v4-pro`) |
 | `ELEVENLABS_API_KEY` | No | Optional; enables `eleven_v3` & `eleven_flash_v2_5` as random challengers |
 | `ELEVENLABS_MODELS` | No | `eleven_v3,eleven_flash_v2_5` |

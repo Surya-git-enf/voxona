@@ -7,8 +7,8 @@ load_dotenv()
 SUPABASE_URL = os.environ["SUPABASE_URL"].rstrip("/")
 db = create_client(SUPABASE_URL, os.environ["SUPABASE_SERVICE_KEY"])
 
-ANCHOR_MODEL = os.getenv("MODEL_A", "bulbul:v4-flash").strip()
-_default_model_b = os.getenv("MODEL_B", "bulbul:v4-pro").strip()
+ANCHOR_MODEL = os.getenv("MODEL_A", "bulbul:v4-pro").strip()
+_default_model_b = os.getenv("MODEL_B", "bulbul:v4-flash").strip()
 
 ELEVENLABS_API_KEY = os.getenv("ELEVENLABS_API_KEY", "").strip()
 _raw_el_models = os.getenv("ELEVENLABS_MODELS", "eleven_v3,eleven_flash_v2_5")

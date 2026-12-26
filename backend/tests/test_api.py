@@ -925,3 +925,75 @@ def test_elevenlabs_v3_tags_health_and_fallback(reset_state, monkeypatch):
     assert any(c[2] == "bulbul:v3" for c in fake_sarvam.calls)
 
 
+def test_v4_pro_anchor_shuffle_and_historical_pairs(reset_state, monkeypatch):
+    fake_db, _ = reset_state
+    client = TestClient(main_mod.app)
+
+    # 1. Fair CSPRNG shuffle places v4-pro on BOTH Voice A and Voice B
+    orders = {main_mod._shuffle_pair(["bulbul:v4-pro", "bulbul:v3"]) for _ in range(50)}
+    assert orders == {("bulbul:v4-pro", "bulbul:v3"), ("bulbul:v3", "bulbul:v4-pro")}
+
+    # 2. When ANCHOR_MODEL is bulbul:v4-pro, historical v4-flash vs v3 rows remain viewable in their own tab
+    fake_db.store["comparisons"].append(
+        {
+            "id": str(uuid.uuid4()),
+            "tester_id": str(uuid.uuid4()),
+            "prompt_id": None,
+            "voice": "ritu-hi",
+            "language": "hi",
+            "category": "custom",
+            "custom_text": "नमस्ते Voxona",
+            "left_model": "bulbul:v4-flash",
+            "right_model": "bulbul:v3",
+            "left_url": "https://demo/a.wav",
+            "right_url": "https://demo/b.wav",
+            "submitted_at": "2026-12-26T10:00:00+00:00",
+            "preferred": "left",
+            "ratings": {
+                "bulbul:v4-flash": sample_rating(5),
+                "bulbul:v3": sample_rating(3),
+            },
+            "tags": {"bulbul:v4-flash": [], "bulbul:v3": []},
+        }
+    )
+    monkeypatch.setattr(main_mod, "ANCHOR_MODEL", "bulbul:v4-pro")
+    monkeypatch.setattr(main_mod, "CHALLENGER_MODELS", ["bulbul:v4-flash", "bulbul:v3"])
+
+    dash_default = client.get("/api/dashboard").json()
+    assert dash_default["active_pair"] == {"anchor": "bulbul:v4-pro", "challenger": "bulbul:v4-flash"}
+    assert dash_default["count"] == 0
+    assert any(
+        p["anchor"] == "bulbul:v4-flash" and p["challenger"] == "bulbul:v3" and p["count"] == 1
+        for p in dash_default["pairs"]
+    )
+
+    dash_hist = client.get(
+        "/api/dashboard",
+        params={"anchor": "bulbul:v4-flash", "challenger": "bulbul:v3"},
+    ).json()
+    assert dash_hist["active_pair"] == {"anchor": "bulbul:v4-flash", "challenger": "bulbul:v3"}
+    assert dash_hist["count"] == 1
+    assert dash_hist["winner"]["model"] == "bulbul:v4-flash"
+
+    # 3. Verify db.py default anchor is bulbul:v4-pro when MODEL_A/MODEL_B env vars are unset
+    import importlib
+    old_a = os.environ.pop("MODEL_A", None)
+    old_b = os.environ.pop("MODEL_B", None)
+    old_c = os.environ.pop("CHALLENGER_MODELS", None)
+    try:
+        import app.db as db_mod
+        importlib.reload(db_mod)
+        assert db_mod.ANCHOR_MODEL == "bulbul:v4-pro"
+        assert "bulbul:v4-flash" in db_mod.CHALLENGER_MODELS
+        assert "bulbul:v3" in db_mod.CHALLENGER_MODELS
+    finally:
+        if old_a is not None:
+            os.environ["MODEL_A"] = old_a
+        if old_b is not None:
+            os.environ["MODEL_B"] = old_b
+        if old_c is not None:
+            os.environ["CHALLENGER_MODELS"] = old_c
+        importlib.reload(db_mod)
+
+
+

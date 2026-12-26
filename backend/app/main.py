@@ -106,8 +106,18 @@ Tag = Literal[
 
 import hashlib
 import logging
+import secrets
 
 logger = logging.getLogger("voxona")
+_AB_RNG = secrets.SystemRandom()
+
+
+def _shuffle_pair(pair: list[str] | tuple[str, str]) -> tuple[str, str]:
+    """Cryptographically fair 50/50 A/B placement (never biases bigger/smaller model to A or B)."""
+    items = [pair[0], pair[1]]
+    if _AB_RNG.getrandbits(1):
+        return items[1], items[0]
+    return items[0], items[1]
 
 # Exact 12 official Bulbul v4 Pro tags (English only, regardless of script language)
 PRO_EMOTION_TAGS = ["happy", "sad", "angry", "fear", "confused", "lust", "whisper", "shout"]
@@ -911,7 +921,7 @@ def generate_custom(req: GenerateRequest, request: Request):
             "Global daily generation cap reached. Please try the pre-generated benchmark lab!",
         )
 
-    left, right = random.sample(pair, 2)
+    left, right = _shuffle_pair(pair)
     synth_opts = {
         "pace": req.pace,
         "pitch": req.pitch,
@@ -1248,39 +1258,58 @@ def model_a_losses(data: list[dict], a: str, b: str) -> list[dict]:
 
 
 @app.get("/api/dashboard")
-def dashboard(challenger: str | None = None):
+def dashboard(challenger: str | None = None, anchor: str | None = None):
     submitted = all_submitted_rows()
-    a = ANCHOR_MODEL
+    default_anchor = ANCHOR_MODEL
 
-    pair_counts: Counter[str] = Counter()
+    # Canonical pair key: keep configured anchor first if present, else stable sorted tuple
+    pair_counts: Counter[tuple[str, str]] = Counter()
     for c in submitted:
         models_set = {c["left_model"], c["right_model"]}
-        if a in models_set and len(models_set) == 2:
-            other = next(m for m in models_set if m != a)
-            pair_counts[other] += 1
+        if len(models_set) != 2:
+            continue
+        if default_anchor in models_set:
+            other = next(m for m in models_set if m != default_anchor)
+            pair_counts[(default_anchor, other)] += 1
+        elif "bulbul:v4-flash" in models_set:
+            other = next(m for m in models_set if m != "bulbul:v4-flash")
+            pair_counts[("bulbul:v4-flash", other)] += 1
+        else:
+            m1, m2 = sorted(models_set)
+            pair_counts[(m1, m2)] += 1
 
-    # Ordered list of all known challengers (configured + historical)
-    challenger_order: list[str] = []
+    # Ordered list: configured anchor pairs first, then historical pairs with counts
+    pair_order: list[tuple[str, str]] = []
     for ch in CHALLENGER_MODELS:
-        if ch != a and ch not in challenger_order:
-            challenger_order.append(ch)
-    for ch, _ in pair_counts.most_common():
-        if ch != a and ch not in challenger_order:
-            challenger_order.append(ch)
+        if ch != default_anchor and (default_anchor, ch) not in pair_order:
+            pair_order.append((default_anchor, ch))
+    for pk, _ in pair_counts.most_common():
+        if pk not in pair_order:
+            pair_order.append(pk)
 
     pairs = [
-        {"anchor": a, "challenger": ch, "count": pair_counts.get(ch, 0)}
-        for ch in challenger_order
+        {"anchor": pa, "challenger": pb, "count": pair_counts.get((pa, pb), 0)}
+        for pa, pb in pair_order
     ]
 
-    if challenger and challenger in challenger_order:
-        b = challenger
-    elif challenger_order:
-        b = challenger_order[0]
+    if anchor and challenger:
+        matched = next(
+            (pk for pk in pair_order if {pk[0], pk[1]} == {anchor, challenger}),
+            None,
+        )
+        active_pair = matched if matched else (anchor, challenger)
+    elif challenger:
+        matched = next(
+            (pk for pk in pair_order if pk[0] == default_anchor and pk[1] == challenger),
+            None,
+        ) or next((pk for pk in pair_order if pk[1] == challenger), None)
+        active_pair = matched if matched else (default_anchor, challenger)
+    elif pair_order:
+        active_pair = pair_order[0]
     else:
-        b = MODELS[1]
+        active_pair = (default_anchor, MODELS[1])
 
-    active_pair = (a, b)
+    a, b = active_pair
     data = [c for c in submitted if {c["left_model"], c["right_model"]} == set(active_pair)]
     cats = group(data, "category", active_pair)
     gap = {k: v["models"][a]["win_rate"] - v["models"][b]["win_rate"] for k, v in cats.items()}

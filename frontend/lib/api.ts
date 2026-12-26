@@ -116,8 +116,14 @@ export function fetchWallet(testerId: string): Promise<WalletResponse> {
   return request<WalletResponse>(`/api/wallet?tester_id=${encodeURIComponent(testerId)}`);
 }
 
-export function fetchDashboard(challenger?: string): Promise<DashboardResponse> {
-  const qs = challenger ? `?challenger=${encodeURIComponent(challenger)}` : "";
+export function fetchDashboard(
+  challenger?: string,
+  anchor?: string
+): Promise<DashboardResponse> {
+  const params = new URLSearchParams();
+  if (anchor) params.set("anchor", anchor);
+  if (challenger) params.set("challenger", challenger);
+  const qs = params.toString() ? `?${params.toString()}` : "";
   return request<DashboardResponse>(`/api/dashboard${qs}`);
 }
 

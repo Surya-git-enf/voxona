@@ -27,16 +27,18 @@ export function DashboardView({ onGenerateFree }: DashboardViewProps) {
   const [error, setError] = useState<string | null>(null);
   const [activeAudio, setActiveAudio] = useState("");
   const [listened, setListened] = useState<Record<string, boolean>>({});
-  const [selectedChallenger, setSelectedChallenger] = useState<string | undefined>(undefined);
+  const [selectedPair, setSelectedPair] = useState<{ anchor: string; challenger: string } | null>(
+    null
+  );
 
-  async function load(challenger?: string) {
+  async function load(challenger?: string, anchor?: string) {
     setLoading(true);
     setError(null);
     try {
-      const res = await fetchDashboard(challenger);
+      const res = await fetchDashboard(challenger, anchor);
       setData(res);
-      if (res.active_pair?.challenger) {
-        setSelectedChallenger(res.active_pair.challenger);
+      if (res.active_pair?.anchor && res.active_pair?.challenger) {
+        setSelectedPair(res.active_pair);
       }
     } catch (e) {
       setError(e instanceof Error ? e.message : "Could not load dashboard.");
@@ -64,7 +66,7 @@ export function DashboardView({ onGenerateFree }: DashboardViewProps) {
         <div className="flex flex-wrap gap-2">
           <button
             type="button"
-            onClick={() => load(selectedChallenger)}
+            onClick={() => load(selectedPair?.challenger, selectedPair?.anchor)}
             className="inline-flex items-center gap-2 rounded-xl bg-[var(--ink)] px-4 py-2.5 text-sm font-medium text-white cursor-pointer"
           >
             <RefreshCw className="h-4 w-4" /> Retry
@@ -191,7 +193,7 @@ export function DashboardView({ onGenerateFree }: DashboardViewProps) {
         <button
           type="button"
           id="dashboard-refresh-btn"
-          onClick={() => load(selectedChallenger)}
+          onClick={() => load(selectedPair?.challenger, selectedPair?.anchor)}
           className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 py-1.5 text-xs font-medium text-[var(--ink-muted)] hover:border-[var(--border-strong)] cursor-pointer"
         >
           <RefreshCw className="h-3.5 w-3.5" /> Refresh
@@ -202,15 +204,15 @@ export function DashboardView({ onGenerateFree }: DashboardViewProps) {
       {data.pairs && data.pairs.length > 1 && (
         <div className="flex flex-wrap items-center gap-2" role="tablist" aria-label="Model pairs">
           {data.pairs.map((p) => {
-            const active = p.challenger === modelB;
+            const active = p.anchor === modelA && p.challenger === modelB;
             return (
               <button
-                key={p.challenger}
+                key={`${p.anchor}__${p.challenger}`}
                 type="button"
                 role="tab"
                 aria-selected={active}
-                id={`pair-${p.challenger}`}
-                onClick={() => load(p.challenger)}
+                id={`pair-${p.anchor}-${p.challenger}`}
+                onClick={() => load(p.challenger, p.anchor)}
                 className={[
                   "rounded-full border px-3 py-1.5 font-mono text-xs transition-colors cursor-pointer",
                   active
