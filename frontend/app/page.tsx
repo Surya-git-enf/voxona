@@ -19,6 +19,7 @@ import { AudioPlayerCard } from "@/components/AudioPlayerCard";
 import { DashboardView } from "@/components/DashboardView";
 import { RatingControls } from "@/components/RatingControls";
 import { SnowOverlay } from "@/components/SnowOverlay";
+import { SnowScratchReveal } from "@/components/SnowScratchReveal";
 import {
   fetchLanguages,
   fetchNextBenchmark,
@@ -52,15 +53,13 @@ import {
   type VoiceInfo,
 } from "@/lib/types";
 
-type Screen = "welcome" | "setup" | "choose" | "evaluate" | "reveal" | "dashboard";
+type Screen = "welcome" | "lab" | "evaluate" | "reveal" | "dashboard";
 
 const EMPTY_RATINGS: RatingsState = {
   quality: null,
   language: null,
   slang: null,
   pronunciation: null,
-  emotion: null,
-  pacing: null,
   overall: null,
 };
 
@@ -80,19 +79,20 @@ export default function HomePage() {
   const [hasCompleted, setHasCompleted] = useState(false);
   const [walletBalance, setWalletBalance] = useState<number>(0);
 
-  // Setup state
+  // Single-page lab state (language + voice + script + consent)
   const [languages, setLanguages] = useState<LanguageInfo[]>(FALLBACK_LANGUAGES);
   const [language, setLanguage] = useState("hi");
   const [voices, setVoices] = useState<VoiceInfo[]>([]);
   const [voice, setVoice] = useState("");
   const [displayName, setDisplayName] = useState("");
   const [experienceLevel, setExperienceLevel] = useState("");
+  const [showOptionalProfile, setShowOptionalProfile] = useState(false);
   const [consent, setConsent] = useState(false);
+  const [consentSaved, setConsentSaved] = useState(false);
   const [loadingVoices, setLoadingVoices] = useState(false);
   const [voiceError, setVoiceError] = useState<string | null>(null);
   const [voiceReload, setVoiceReload] = useState(0);
 
-  // Choose state
   const [customText, setCustomText] = useState("");
   const [busy, setBusy] = useState(false);
   const [scriptBusy, setScriptBusy] = useState<"generate" | "refine" | null>(null);
@@ -123,12 +123,13 @@ export default function HomePage() {
   // Reveal state
   const [reveal, setReveal] = useState<SubmitResponse | null>(null);
 
-  // Initialize anonymous tester UUID and saved unlock state
   useEffect(() => {
     const id = getOrCreateTesterId();
     setTesterId(id);
     setHasCompleted(getHasCompletedEval());
-    setConsent(getHasConsented());
+    const savedConsent = getHasConsented();
+    setConsent(savedConsent);
+    setConsentSaved(savedConsent);
 
     fetchLanguages()
       .then((list) => {
@@ -147,7 +148,6 @@ export default function HomePage() {
     }
   }, []);
 
-  // Load voices whenever selected language changes
   useEffect(() => {
     let cancelled = false;
     setLoadingVoices(true);
@@ -233,6 +233,29 @@ export default function HomePage() {
     setBenchmarkDoneMsg(null);
   }
 
+  function openLab() {
+    resetEvalState();
+    setScreen("lab");
+  }
+
+  async function ensureConsentSaved(): Promise<boolean> {
+    if (!consent) {
+      setError("Please accept the consent checkbox to continue.");
+      return false;
+    }
+    if (!consentSaved) {
+      await saveProfile({
+        tester_id: testerId,
+        display_name: displayName.trim(),
+        experience_level: experienceLevel,
+        consent_accepted: true,
+      });
+      setHasConsented();
+      setConsentSaved(true);
+    }
+    return true;
+  }
+
   async function handleGenerateSample() {
     setError(null);
     setScriptBusy("generate");
@@ -276,45 +299,26 @@ export default function HomePage() {
     }
   }
 
-  async function handleSetupSubmit(e: React.FormEvent) {
-    e.preventDefault();
-    setError(null);
-    if (!voice) {
-      setError("Please wait for voices to load and choose one.");
-      return;
-    }
-    if (!consent) {
-      setError("Please accept the consent checkbox to continue.");
-      return;
-    }
-    setBusy(true);
-    try {
-      await saveProfile({
-        tester_id: testerId,
-        display_name: displayName.trim(),
-        experience_level: experienceLevel,
-        consent_accepted: true,
-      });
-      setHasConsented();
-      setScreen("choose");
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not save setup. Please try again.");
-    } finally {
-      setBusy(false);
-    }
-  }
-
   async function handleGenerateCustom(e: React.FormEvent) {
     e.preventDefault();
     setError(null);
     setBenchmarkDoneMsg(null);
+    if (!voice) {
+      setError("Please wait for voices to load and choose one.");
+      return;
+    }
     const trimmed = customText.trim();
     if (trimmed.length < 3) {
-      setError("Enter at least 3 characters.");
+      setError("Enter at least 3 characters (or tap Try sample).");
       return;
     }
     setBusy(true);
     try {
+      const ok = await ensureConsentSaved();
+      if (!ok) {
+        setBusy(false);
+        return;
+      }
       const res = await generateCustomPair({
         tester_id: testerId,
         language,
@@ -343,8 +347,17 @@ export default function HomePage() {
   async function handleNextBenchmark() {
     setError(null);
     setBenchmarkDoneMsg(null);
+    if (!voice) {
+      setError("Please wait for voices to load and choose one.");
+      return;
+    }
     setBusy(true);
     try {
+      const ok = await ensureConsentSaved();
+      if (!ok) {
+        setBusy(false);
+        return;
+      }
       const res = await fetchNextBenchmark(testerId, language, voice);
       if (res.done) {
         setBenchmarkDoneMsg(
@@ -381,7 +394,7 @@ export default function HomePage() {
       return;
     }
     if (!isFullyRated(leftRatings) || !isFullyRated(rightRatings)) {
-      setError("Please star every category on both Voice A and Voice B before downloading.");
+      setError("Please star all 5 categories on both Voice A and Voice B before downloading.");
       return;
     }
     setBusy(true);
@@ -426,11 +439,11 @@ export default function HomePage() {
   return (
     <div className="min-h-screen flex flex-col">
       {/* Minimal sticky header */}
-      <header className="sticky top-0 z-20 border-b border-[var(--border)] bg-[var(--bg)]/90 backdrop-blur-sm">
+      <header className="sticky top-0 z-30 border-b border-[var(--border)] bg-[var(--bg)]/90 backdrop-blur-sm">
         <div className="max-w-4xl mx-auto px-4 h-14 flex items-center justify-between gap-3">
           <button
             type="button"
-            onClick={() => setScreen(hasCompleted ? "choose" : "welcome")}
+            onClick={() => setScreen(hasCompleted ? "lab" : "welcome")}
             className="font-serif text-xl font-medium tracking-tight text-[var(--ink)] cursor-pointer"
           >
             Voxona
@@ -446,7 +459,7 @@ export default function HomePage() {
                 {walletBalance} cr
               </span>
             )}
-            {hasCompleted && (
+            {hasCompleted && screen !== "dashboard" && (
               <button
                 type="button"
                 id="nav-dashboard-btn"
@@ -474,8 +487,8 @@ export default function HomePage() {
               </p>
               <p className="pt-4 text-sm sm:text-base text-[var(--ink-muted)] leading-relaxed animate-fade-in">
                 Generate two Indian-language voices in random order across{" "}
-                <strong className="font-medium text-[var(--ink)]">11 languages</strong>. Star
-                quality, language, slang, and pronunciation — then keep the take you love.
+                <strong className="font-medium text-[var(--ink)]">11 languages</strong>. Rate 5
+                quick qualities, wipe the snow to reveal the models, and download the take you love.
               </p>
             </div>
 
@@ -484,21 +497,21 @@ export default function HomePage() {
                 <div className="font-mono text-[11px] text-[var(--accent)] tabular-nums">01</div>
                 <div className="text-base font-semibold text-[var(--ink)]">Generate</div>
                 <p className="text-[11px] text-[var(--ink-soft)] leading-snug">
-                  Type a line or load a short Voxona sample
+                  Pick language, voice &amp; text on one screen
                 </p>
               </div>
               <div className="space-y-1">
                 <div className="font-mono text-[11px] text-[var(--accent)] tabular-nums">02</div>
                 <div className="text-base font-semibold text-[var(--ink)]">Choose</div>
                 <p className="text-[11px] text-[var(--ink-soft)] leading-snug">
-                  Hear A vs B with hidden labels &amp; star both
+                  Hear A vs B with hidden labels &amp; rate 5 stars
                 </p>
               </div>
               <div className="space-y-1">
                 <div className="font-mono text-[11px] text-[var(--accent)] tabular-nums">03</div>
                 <div className="text-base font-semibold text-[var(--ink)]">Download</div>
                 <p className="text-[11px] text-[var(--ink-soft)] leading-snug">
-                  Reveal models, save WAV &amp; earn credits
+                  Wipe snow to reveal models &amp; save WAV
                 </p>
               </div>
             </div>
@@ -507,7 +520,7 @@ export default function HomePage() {
               <button
                 type="button"
                 id="welcome-start-btn"
-                onClick={() => setScreen("setup")}
+                onClick={openLab}
                 className="w-full inline-flex items-center justify-center gap-2 rounded-2xl bg-[var(--ink)] px-6 py-4 text-base font-medium text-white hover:bg-[var(--accent)] transition-colors cursor-pointer"
               >
                 Generate free
@@ -520,379 +533,284 @@ export default function HomePage() {
           </section>
         )}
 
-        {/* 2. SETUP & CONSENT */}
-        {screen === "setup" && (
+        {/* 2. SINGLE-PAGE GENERATOR (LANGUAGE + VOICE + PROMPT + GENERATE) */}
+        {screen === "lab" && (
           <form
-            onSubmit={handleSetupSubmit}
-            className="max-w-xl mx-auto px-4 py-8 sm:py-12 space-y-8 animate-fade-in"
+            onSubmit={handleGenerateCustom}
+            className="max-w-2xl mx-auto px-4 py-7 sm:py-10 space-y-6 animate-fade-in"
           >
-            <div className="space-y-2">
+            <div className="space-y-1">
               <h1 className="font-serif text-3xl font-medium tracking-tight text-[var(--ink)]">
-                Choose language &amp; voice
+                Generate your voice pair
               </h1>
               <p className="text-sm text-[var(--ink-muted)]">
-                Each voice is generated by two Bulbul models placed in random A / B order. Model
-                names stay hidden until you submit.
+                Choose a language, pick a voice, type a short line, and hear two Bulbul takes in
+                random A / B order.
               </p>
             </div>
 
-            {/* 11-language grid */}
-            <div className="space-y-2.5">
-              <label className="text-xs font-semibold uppercase tracking-wide text-[var(--ink-soft)]">
-                Language ({languages.length})
-              </label>
-              <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
-                {languages.map((lang) => {
-                  const active = lang.code === language;
-                  return (
-                    <button
-                      key={lang.code}
-                      type="button"
-                      id={`lang-${lang.code}`}
-                      onClick={() => setLanguage(lang.code)}
-                      className={[
-                        "rounded-xl border px-3 py-2.5 text-left transition-colors cursor-pointer",
-                        active
-                          ? "border-[var(--ink)] bg-[var(--ink)] text-white"
-                          : "border-[var(--border)] bg-[var(--surface)] text-[var(--ink)] hover:border-[var(--border-strong)]",
-                      ].join(" ")}
-                    >
-                      <div className="text-sm font-medium leading-tight">{lang.native}</div>
-                      <div
+            {/* Compact Language selector */}
+            <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4 sm:p-5 space-y-4">
+              <div className="space-y-2">
+                <label className="text-xs font-semibold uppercase tracking-wide text-[var(--ink-soft)]">
+                  1. Language ({languages.length})
+                </label>
+                <div className="flex flex-wrap gap-1.5">
+                  {languages.map((lang) => {
+                    const active = lang.code === language;
+                    return (
+                      <button
+                        key={lang.code}
+                        type="button"
+                        id={`lang-${lang.code}`}
+                        onClick={() => setLanguage(lang.code)}
                         className={[
-                          "text-[11px] mt-0.5",
-                          active ? "text-white/75" : "text-[var(--ink-soft)]",
+                          "rounded-full border px-3 py-1.5 text-xs font-medium transition-colors cursor-pointer",
+                          active
+                            ? "border-[var(--ink)] bg-[var(--ink)] text-white"
+                            : "border-[var(--border)] bg-[var(--bg)] text-[var(--ink)] hover:border-[var(--border-strong)]",
                         ].join(" ")}
                       >
-                        {lang.name}
-                      </div>
-                    </button>
-                  );
-                })}
+                        {lang.native}
+                        <span
+                          className={[
+                            "ml-1 text-[11px]",
+                            active ? "text-white/75" : "text-[var(--ink-soft)]",
+                          ].join(" ")}
+                        >
+                          {lang.name === "English (India)" ? "EN" : lang.code.toUpperCase()}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
-            </div>
 
-            {/* Grouped Female / Male voice picker with emotion tags */}
-            <div className="space-y-3">
-              <div className="flex items-center justify-between gap-2">
-                <label className="text-xs font-semibold uppercase tracking-wide text-[var(--ink-soft)]">
-                  Voice ({voices.length})
-                </label>
-                {voices.length > 0 && voices.length < 4 && (
-                  <span className="text-[11px] text-[var(--ink-soft)]">
-                    All {voices.length} Sarvam voices in {currentLang?.name}
-                  </span>
+              {/* Compact Voice selector */}
+              <div className="space-y-2 pt-3 border-t border-[var(--border)]">
+                <div className="flex items-center justify-between gap-2">
+                  <label className="text-xs font-semibold uppercase tracking-wide text-[var(--ink-soft)]">
+                    2. Voice ({voices.length})
+                  </label>
+                  {currentVoice && (
+                    <span className="font-mono text-[11px] text-[var(--ink-muted)]">
+                      {currentVoice.name} · {currentVoice.style}
+                    </span>
+                  )}
+                </div>
+
+                {loadingVoices ? (
+                  <div className="flex items-center gap-2 text-xs text-[var(--ink-muted)] py-2">
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" /> Loading voices…
+                  </div>
+                ) : voices.length === 0 ? (
+                  <div className="rounded-xl border border-[var(--border)] bg-[var(--surface-muted)] p-3 space-y-1.5">
+                    <p className="text-xs text-[var(--ink-muted)]">
+                      Could not load voices from API
+                      {voiceError ? ` (${voiceError})` : ""}. Check{" "}
+                      <span className="font-mono">ALLOWED_ORIGINS</span> on Render and retry.
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => setVoiceReload((n) => n + 1)}
+                      className="text-xs font-semibold text-[var(--accent)] hover:underline cursor-pointer"
+                    >
+                      Retry loading voices
+                    </button>
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    {[
+                      { group: "Female", items: femaleVoices },
+                      { group: "Male", items: maleVoices },
+                    ]
+                      .filter((g) => g.items.length > 0)
+                      .map((g) => (
+                        <div key={g.group} className="space-y-1.5">
+                          <div className="text-[10px] font-semibold uppercase tracking-wide text-[var(--ink-soft)]">
+                            {g.group}
+                          </div>
+                          <div className="grid grid-cols-2 gap-1.5">
+                            {g.items.map((v) => {
+                              const active = v.id === voice;
+                              return (
+                                <button
+                                  key={v.id}
+                                  type="button"
+                                  id={`voice-${v.id}`}
+                                  onClick={() => setVoice(v.id)}
+                                  className={[
+                                    "rounded-xl border px-2.5 py-2 text-left transition-colors cursor-pointer min-w-0",
+                                    active
+                                      ? "border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent)]"
+                                      : "border-[var(--border)] bg-[var(--bg)] text-[var(--ink)] hover:border-[var(--border-strong)]",
+                                  ].join(" ")}
+                                >
+                                  <div className="flex items-center gap-1.5 min-w-0">
+                                    <Mic className="h-3.5 w-3.5 shrink-0" />
+                                    <span className="text-xs font-semibold truncate">{v.name}</span>
+                                  </div>
+                                  <div className="mt-0.5 text-[10px] opacity-75 truncate">
+                                    {v.emotion || v.style}
+                                  </div>
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      ))}
+                  </div>
                 )}
               </div>
 
-              {loadingVoices ? (
-                <div className="flex items-center gap-2 text-sm text-[var(--ink-muted)] py-2">
-                  <Loader2 className="h-4 w-4 animate-spin" /> Loading voices…
-                </div>
-              ) : voices.length === 0 ? (
-                <div className="rounded-xl border border-[var(--border)] bg-[var(--surface-muted)] p-3.5 space-y-2">
-                  <p className="text-xs text-[var(--ink-muted)]">
-                    Could not load voices from API
-                    {voiceError ? ` (${voiceError})` : ""}. If you just deployed on Vercel, add
-                    your Vercel URL to <span className="font-mono">ALLOWED_ORIGINS</span> on Render
-                    and redeploy.
-                  </p>
-                  <button
-                    type="button"
-                    onClick={() => setVoiceReload((n) => n + 1)}
-                    className="text-xs font-semibold text-[var(--accent)] hover:underline cursor-pointer"
+              {/* Prompt script box */}
+              <div className="space-y-2.5 pt-3 border-t border-[var(--border)]">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <label
+                    htmlFor="custom-script"
+                    className="text-xs font-semibold uppercase tracking-wide text-[var(--ink-soft)]"
                   >
-                    Retry loading voices
-                  </button>
-                </div>
-              ) : (
-                <div className="space-y-3">
-                  {femaleVoices.length > 0 && (
-                    <div className="space-y-1.5">
-                      <div className="text-[11px] font-medium text-[var(--ink-soft)]">Female</div>
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                        {femaleVoices.map((v) => {
-                          const active = v.id === voice;
-                          return (
-                            <button
-                              key={v.id}
-                              type="button"
-                              id={`voice-${v.id}`}
-                              onClick={() => setVoice(v.id)}
-                              className={[
-                                "flex items-center justify-between gap-2 rounded-xl border px-3.5 py-3 text-left transition-colors cursor-pointer",
-                                active
-                                  ? "border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent)]"
-                                  : "border-[var(--border)] bg-[var(--surface)] text-[var(--ink)] hover:border-[var(--border-strong)]",
-                              ].join(" ")}
-                            >
-                              <div className="flex items-center gap-2 min-w-0">
-                                <Mic className="h-4 w-4 shrink-0" />
-                                <div className="min-w-0">
-                                  <div className="text-sm font-medium truncate">{v.name}</div>
-                                  <div className="text-[11px] opacity-75 truncate">{v.style}</div>
-                                </div>
-                              </div>
-                              {v.emotion && (
-                                <span
-                                  className={[
-                                    "rounded-full px-2 py-0.5 text-[10px] font-medium shrink-0",
-                                    active
-                                      ? "bg-[var(--accent)]/15 text-[var(--accent)]"
-                                      : "bg-[var(--surface-muted)] text-[var(--ink-muted)]",
-                                  ].join(" ")}
-                                >
-                                  {v.emotion}
-                                </span>
-                              )}
-                            </button>
-                          );
-                        })}
-                      </div>
-                    </div>
-                  )}
-
-                  {maleVoices.length > 0 && (
-                    <div className="space-y-1.5">
-                      <div className="text-[11px] font-medium text-[var(--ink-soft)]">Male</div>
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                        {maleVoices.map((v) => {
-                          const active = v.id === voice;
-                          return (
-                            <button
-                              key={v.id}
-                              type="button"
-                              id={`voice-${v.id}`}
-                              onClick={() => setVoice(v.id)}
-                              className={[
-                                "flex items-center justify-between gap-2 rounded-xl border px-3.5 py-3 text-left transition-colors cursor-pointer",
-                                active
-                                  ? "border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent)]"
-                                  : "border-[var(--border)] bg-[var(--surface)] text-[var(--ink)] hover:border-[var(--border-strong)]",
-                              ].join(" ")}
-                            >
-                              <div className="flex items-center gap-2 min-w-0">
-                                <Mic className="h-4 w-4 shrink-0" />
-                                <div className="min-w-0">
-                                  <div className="text-sm font-medium truncate">{v.name}</div>
-                                  <div className="text-[11px] opacity-75 truncate">{v.style}</div>
-                                </div>
-                              </div>
-                              {v.emotion && (
-                                <span
-                                  className={[
-                                    "rounded-full px-2 py-0.5 text-[10px] font-medium shrink-0",
-                                    active
-                                      ? "bg-[var(--accent)]/15 text-[var(--accent)]"
-                                      : "bg-[var(--surface-muted)] text-[var(--ink-muted)]",
-                                  ].join(" ")}
-                                >
-                                  {v.emotion}
-                                </span>
-                              )}
-                            </button>
-                          );
-                        })}
-                      </div>
-                    </div>
-                  )}
-                </div>
-              )}
-            </div>
-
-            {/* Optional profile */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-2 border-t border-[var(--border)]">
-              <div className="space-y-1.5">
-                <label
-                  htmlFor="display-name"
-                  className="text-xs font-medium text-[var(--ink-muted)]"
-                >
-                  Display name <span className="text-[var(--ink-soft)]">(optional)</span>
-                </label>
-                <input
-                  id="display-name"
-                  type="text"
-                  maxLength={60}
-                  value={displayName}
-                  onChange={(e) => setDisplayName(e.target.value)}
-                  placeholder="e.g. Surya"
-                  className="w-full rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3.5 py-2.5 text-sm text-[var(--ink)] placeholder:text-[var(--ink-soft)]"
-                />
-              </div>
-
-              <div className="space-y-1.5">
-                <label
-                  htmlFor="experience-level"
-                  className="text-xs font-medium text-[var(--ink-muted)]"
-                >
-                  Experience <span className="text-[var(--ink-soft)]">(optional)</span>
-                </label>
-                <select
-                  id="experience-level"
-                  value={experienceLevel}
-                  onChange={(e) => setExperienceLevel(e.target.value)}
-                  className="w-full rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3.5 py-2.5 text-sm text-[var(--ink)]"
-                >
-                  <option value="">Prefer not to say</option>
-                  <option value="casual">Everyday listener</option>
-                  <option value="creator">Content creator</option>
-                  <option value="developer">Developer / AI builder</option>
-                  <option value="linguist">Language expert</option>
-                </select>
-              </div>
-            </div>
-
-            {/* Mandatory consent */}
-            <label className="flex items-start gap-3 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-4 cursor-pointer">
-              <input
-                id="consent-checkbox"
-                type="checkbox"
-                checked={consent}
-                onChange={(e) => setConsent(e.target.checked)}
-                className="mt-1 h-4 w-4 accent-[var(--accent)] shrink-0"
-              />
-              <span className="text-xs text-[var(--ink-muted)] leading-relaxed">
-                I agree to review audio takes honestly. I understand that{" "}
-                <strong className="text-[var(--ink)]">
-                  aggregated, anonymized results may be shared with paying companies
-                </strong>{" "}
-                benchmarking voice models. No personal account is created; only a random ID is
-                saved in this browser.
-              </span>
-            </label>
-
-            {error && <p className="text-sm text-red-700">{error}</p>}
-
-            <button
-              type="submit"
-              id="setup-continue-btn"
-              disabled={busy || !voice || !consent}
-              className="w-full inline-flex items-center justify-center gap-2 rounded-2xl bg-[var(--ink)] px-6 py-4 text-base font-medium text-white hover:bg-[var(--accent)] disabled:opacity-45 disabled:cursor-not-allowed transition-colors cursor-pointer"
-            >
-              {busy ? (
-                <>
-                  <Loader2 className="h-4 w-4 animate-spin" /> Saving…
-                </>
-              ) : (
-                <>
-                  Continue <ArrowRight className="h-4 w-4" />
-                </>
-              )}
-            </button>
-          </form>
-        )}
-
-        {/* 3. CHOOSE: CREATE YOUR VOICE COMPARISON (PRIMARY) OR BENCHMARK */}
-        {screen === "choose" && (
-          <section className="max-w-xl mx-auto px-4 py-8 sm:py-12 space-y-6 animate-fade-in">
-            <div className="flex items-center justify-between gap-2">
-              <div className="text-xs font-mono text-[var(--ink-muted)]">
-                {currentLang?.native} · {currentVoice?.name || voice}
-                {currentVoice?.emotion ? ` · ${currentVoice.emotion}` : ""}
-              </div>
-              <button
-                type="button"
-                onClick={() => setScreen("setup")}
-                className="text-xs font-medium text-[var(--accent)] hover:underline cursor-pointer"
-              >
-                Change
-              </button>
-            </div>
-
-            <div className="space-y-1.5">
-              <h1 className="font-serif text-3xl font-medium tracking-tight text-[var(--ink)]">
-                Create your voice comparison
-              </h1>
-              <p className="text-sm text-[var(--ink-muted)]">
-                Type a short line for your reel, ad, or voice app. Hear Voice A and Voice B, star
-                both, and download the take you like best.
-              </p>
-            </div>
-
-            <form
-              onSubmit={handleGenerateCustom}
-              className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-5 space-y-4"
-            >
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <label htmlFor="custom-script" className="text-sm font-semibold text-[var(--ink)]">
-                  Your script
-                </label>
-                <div className="flex items-center gap-1.5">
-                  {hasCustomInput && (
+                    3. Prompt script
+                  </label>
+                  <div className="flex items-center gap-1.5">
+                    {hasCustomInput && (
+                      <button
+                        type="button"
+                        id="new-script-btn"
+                        disabled={scriptBusy !== null}
+                        onClick={handleGenerateSample}
+                        className="inline-flex items-center gap-1 rounded-full border border-[var(--border)] bg-[var(--bg)] px-2.5 py-1 text-xs font-medium text-[var(--ink-muted)] hover:border-[var(--border-strong)] disabled:opacity-50 transition-colors cursor-pointer"
+                      >
+                        {scriptBusy === "generate" ? (
+                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                        ) : (
+                          <Sparkles className="h-3.5 w-3.5" />
+                        )}
+                        New
+                      </button>
+                    )}
                     <button
                       type="button"
-                      id="new-script-btn"
+                      id="sample-or-refine-btn"
                       disabled={scriptBusy !== null}
-                      onClick={handleGenerateSample}
-                      className="inline-flex items-center gap-1 rounded-full border border-[var(--border)] bg-[var(--bg)] px-2.5 py-1 text-xs font-medium text-[var(--ink-muted)] hover:border-[var(--border-strong)] disabled:opacity-50 transition-colors cursor-pointer"
+                      onClick={handleRefineText}
+                      className="inline-flex items-center gap-1.5 rounded-full bg-[var(--accent-soft)] px-3 py-1 text-xs font-semibold text-[var(--accent)] hover:bg-[var(--accent)] hover:text-white disabled:opacity-50 transition-colors cursor-pointer"
                     >
-                      {scriptBusy === "generate" ? (
-                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      {scriptBusy === "refine" ? (
+                        <>
+                          <Loader2 className="h-3.5 w-3.5 animate-spin" /> Refining…
+                        </>
+                      ) : scriptBusy === "generate" && !hasCustomInput ? (
+                        <>
+                          <Loader2 className="h-3.5 w-3.5 animate-spin" /> Writing…
+                        </>
+                      ) : hasCustomInput ? (
+                        <>
+                          <Wand2 className="h-3.5 w-3.5" /> Refine text
+                        </>
                       ) : (
-                        <Sparkles className="h-3.5 w-3.5" />
+                        <>
+                          <Sparkles className="h-3.5 w-3.5" /> Try sample
+                        </>
                       )}
-                      New
                     </button>
-                  )}
-                  <button
-                    type="button"
-                    id="sample-or-refine-btn"
-                    disabled={scriptBusy !== null}
-                    onClick={handleRefineText}
-                    className="inline-flex items-center gap-1.5 rounded-full bg-[var(--accent-soft)] px-3 py-1 text-xs font-semibold text-[var(--accent)] hover:bg-[var(--accent)] hover:text-white disabled:opacity-50 transition-colors cursor-pointer"
-                  >
-                    {scriptBusy === "refine" ? (
-                      <>
-                        <Loader2 className="h-3.5 w-3.5 animate-spin" /> Refining…
-                      </>
-                    ) : scriptBusy === "generate" && !hasCustomInput ? (
-                      <>
-                        <Loader2 className="h-3.5 w-3.5 animate-spin" /> Writing…
-                      </>
-                    ) : hasCustomInput ? (
-                      <>
-                        <Wand2 className="h-3.5 w-3.5" /> Refine text
-                      </>
-                    ) : (
-                      <>
-                        <Sparkles className="h-3.5 w-3.5" /> Try sample
-                      </>
-                    )}
-                  </button>
+                  </div>
+                </div>
+
+                <textarea
+                  id="custom-script"
+                  rows={4}
+                  maxLength={MAX_CHARS}
+                  value={customText}
+                  onChange={(e) => {
+                    setCustomText(e.target.value);
+                    if (scriptModelLabel) setScriptModelLabel(null);
+                  }}
+                  placeholder={`Write in native ${currentLang?.name || ""} script, or tap Try sample for a short Voxona line…`}
+                  className="w-full resize-none rounded-xl border border-[var(--border)] bg-[var(--bg)] p-3.5 text-base text-[var(--ink)] placeholder:text-[var(--ink-soft)] leading-relaxed"
+                />
+
+                <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-[var(--ink-soft)]">
+                  <span>
+                    {scriptModelLabel
+                      ? scriptModelLabel
+                      : remainingToday !== null
+                        ? `${remainingToday} custom pairs left today`
+                        : "Script writer: Sarvam 105B Conversations · tuned for natural speech"}
+                  </span>
+                  <span className="font-mono tabular-nums">
+                    {customText.length}/{MAX_CHARS}
+                  </span>
                 </div>
               </div>
 
-              <textarea
-                id="custom-script"
-                rows={5}
-                maxLength={MAX_CHARS}
-                value={customText}
-                onChange={(e) => {
-                  setCustomText(e.target.value);
-                  if (scriptModelLabel) setScriptModelLabel(null);
-                }}
-                placeholder={`Write in native ${currentLang?.name || ""} script, or tap Try sample for a short Voxona line…`}
-                className="w-full resize-none rounded-xl border border-[var(--border)] bg-[var(--bg)] p-3.5 text-base text-[var(--ink)] placeholder:text-[var(--ink-soft)] leading-relaxed"
-              />
+              {/* Compact consent (only full checkbox on first visit) */}
+              {!consentSaved ? (
+                <div className="space-y-2.5 pt-3 border-t border-[var(--border)]">
+                  <label className="flex items-start gap-2.5 text-xs text-[var(--ink-muted)] leading-relaxed cursor-pointer">
+                    <input
+                      id="consent-checkbox"
+                      type="checkbox"
+                      checked={consent}
+                      onChange={(e) => setConsent(e.target.checked)}
+                      className="mt-0.5 h-4 w-4 accent-[var(--accent)] shrink-0"
+                    />
+                    <span>
+                      I agree that{" "}
+                      <strong className="text-[var(--ink)]">
+                        aggregated, anonymized results may be shared with paying companies
+                      </strong>{" "}
+                      benchmarking voice models. No account is created.
+                    </span>
+                  </label>
 
-              <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-[var(--ink-soft)]">
-                <span>
-                  {scriptModelLabel
-                    ? scriptModelLabel
-                    : remainingToday !== null
-                      ? `${remainingToday} custom pairs left today`
-                      : "Script writer: Sarvam 105B Conversations · tuned for natural speech"}
-                </span>
-                <span className="font-mono tabular-nums">
-                  {customText.length}/{MAX_CHARS}
-                </span>
-              </div>
+                  <button
+                    type="button"
+                    onClick={() => setShowOptionalProfile((v) => !v)}
+                    className="text-[11px] font-medium text-[var(--ink-soft)] hover:text-[var(--ink)] cursor-pointer"
+                  >
+                    {showOptionalProfile ? "Hide optional profile" : "+ Add optional name / role"}
+                  </button>
+
+                  {showOptionalProfile && (
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <input
+                        id="display-name"
+                        type="text"
+                        maxLength={60}
+                        value={displayName}
+                        onChange={(e) => setDisplayName(e.target.value)}
+                        placeholder="Display name (optional)"
+                        className="w-full rounded-xl border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-xs text-[var(--ink)] placeholder:text-[var(--ink-soft)]"
+                      />
+                      <select
+                        id="experience-level"
+                        value={experienceLevel}
+                        onChange={(e) => setExperienceLevel(e.target.value)}
+                        className="w-full rounded-xl border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-xs text-[var(--ink)]"
+                      >
+                        <option value="">Experience (optional)</option>
+                        <option value="casual">Everyday listener</option>
+                        <option value="creator">Content creator</option>
+                        <option value="developer">Developer / AI builder</option>
+                        <option value="linguist">Language expert</option>
+                      </select>
+                    </div>
+                  )}
+                </div>
+              ) : (
+                <div className="flex items-center gap-1.5 text-[11px] text-[var(--sage)] pt-1">
+                  <Check className="h-3.5 w-3.5" /> Consent saved on this browser
+                </div>
+              )}
+
+              {error && <p className="text-xs sm:text-sm text-red-700">{error}</p>}
 
               <button
                 type="submit"
                 id="generate-pair-btn"
-                disabled={busy || customText.trim().length < 3}
-                className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-[var(--ink)] px-5 py-3.5 text-sm font-medium text-white hover:bg-[var(--accent)] disabled:opacity-45 disabled:cursor-not-allowed transition-colors cursor-pointer"
+                disabled={busy || !voice || !consent || customText.trim().length < 3}
+                className="w-full inline-flex items-center justify-center gap-2 rounded-2xl bg-[var(--ink)] px-5 py-4 text-base font-medium text-white hover:bg-[var(--accent)] disabled:opacity-45 disabled:cursor-not-allowed transition-colors cursor-pointer"
               >
                 {busy ? (
                   <>
@@ -900,42 +818,40 @@ export default function HomePage() {
                   </>
                 ) : (
                   <>
-                    Generate Voice A &amp; B <ArrowRight className="h-4 w-4" />
+                    Generate <ArrowRight className="h-4 w-4" />
                   </>
                 )}
               </button>
-            </form>
+            </div>
 
-            <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface-muted)] p-5 space-y-3">
-              <div className="space-y-1">
+            {/* Optional benchmark prompt shortcut */}
+            <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface-muted)] px-5 py-4 flex flex-wrap items-center justify-between gap-3">
+              <div className="space-y-0.5 min-w-0">
                 <div className="text-sm font-semibold text-[var(--ink)]">
-                  Or try a benchmark prompt
+                  Or load a benchmark prompt
                 </div>
                 <p className="text-xs text-[var(--ink-muted)]">
-                  Compare tricky names, numbers, slang, and natural emotion without using your
-                  daily generation limit.
+                  Uses selected language &amp; voice without counting against your daily cap.
                 </p>
               </div>
               <button
                 type="button"
                 id="load-benchmark-btn"
                 onClick={handleNextBenchmark}
-                disabled={busy}
-                className="w-full inline-flex items-center justify-center gap-2 rounded-xl border border-[var(--border-strong)] bg-[var(--surface)] px-4 py-3 text-sm font-medium text-[var(--ink)] hover:border-[var(--ink)] disabled:opacity-50 transition-colors cursor-pointer"
+                disabled={busy || !voice || !consent}
+                className="inline-flex items-center gap-2 rounded-xl border border-[var(--border-strong)] bg-[var(--surface)] px-4 py-2.5 text-xs sm:text-sm font-medium text-[var(--ink)] hover:border-[var(--ink)] disabled:opacity-50 transition-colors cursor-pointer shrink-0"
               >
                 <Shuffle className="h-4 w-4" />
-                Load benchmark prompt
+                Load benchmark
               </button>
               {benchmarkDoneMsg && (
-                <p className="text-xs text-[var(--ink-muted)] pt-1">{benchmarkDoneMsg}</p>
+                <p className="w-full text-xs text-[var(--ink-muted)] pt-1">{benchmarkDoneMsg}</p>
               )}
             </div>
-
-            {error && <p className="text-sm text-red-700">{error}</p>}
-          </section>
+          </form>
         )}
 
-        {/* 4. LISTEN & RATE (LABELS HIDDEN, RANDOM A/B, MANDATORY STARS) */}
+        {/* 3. LISTEN & RATE (LABELS HIDDEN, RANDOM A/B, 5 MANDATORY STARS) */}
         {screen === "evaluate" && prompt && (
           <section className="max-w-2xl mx-auto px-4 py-8 sm:py-10 space-y-7 animate-fade-in">
             <div className="flex items-center justify-between gap-3">
@@ -957,31 +873,29 @@ export default function HomePage() {
             </div>
 
             {/* Side-by-side players — NO autoplay, labels hidden */}
-            <div className="space-y-3">
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <AudioPlayerCard
-                  id="clip-a"
-                  label="Voice A"
-                  sublabel="Hidden until you submit"
-                  src={leftUrl}
-                  isActive={activeAudio === "clip-a"}
-                  listened={listened.left}
-                  highlight={preferred === "left"}
-                  onPlayRequest={setActiveAudio}
-                  onListened={() => setListened((p) => ({ ...p, left: true }))}
-                />
-                <AudioPlayerCard
-                  id="clip-b"
-                  label="Voice B"
-                  sublabel="Hidden until you submit"
-                  src={rightUrl}
-                  isActive={activeAudio === "clip-b"}
-                  listened={listened.right}
-                  highlight={preferred === "right"}
-                  onPlayRequest={setActiveAudio}
-                  onListened={() => setListened((p) => ({ ...p, right: true }))}
-                />
-              </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <AudioPlayerCard
+                id="clip-a"
+                label="Voice A"
+                sublabel="Hidden until you submit"
+                src={leftUrl}
+                isActive={activeAudio === "clip-a"}
+                listened={listened.left}
+                highlight={preferred === "left"}
+                onPlayRequest={setActiveAudio}
+                onListened={() => setListened((p) => ({ ...p, left: true }))}
+              />
+              <AudioPlayerCard
+                id="clip-b"
+                label="Voice B"
+                sublabel="Hidden until you submit"
+                src={rightUrl}
+                isActive={activeAudio === "clip-b"}
+                listened={listened.right}
+                highlight={preferred === "right"}
+                onPlayRequest={setActiveAudio}
+                onListened={() => setListened((p) => ({ ...p, right: true }))}
+              />
             </div>
 
             {/* Preference */}
@@ -1018,7 +932,7 @@ export default function HomePage() {
               </div>
             </div>
 
-            {/* Compact mobile tabs with live completion count */}
+            {/* Compact mobile tabs with live 5-rating completion count */}
             <div className="space-y-3">
               <div className="grid grid-cols-2 rounded-xl bg-[var(--surface-muted)] p-1">
                 <button
@@ -1118,20 +1032,20 @@ export default function HomePage() {
           </section>
         )}
 
-        {/* 5. REVEAL, SNOWFALL, DOWNLOAD & CREDITS */}
+        {/* 4. REVEAL — BACKGROUND SNOWFALL + INTERACTIVE WIPE-SNOW ON MODEL NAMES */}
         {screen === "reveal" && reveal && (
           <>
             <SnowOverlay />
             <section className="relative z-20 max-w-2xl mx-auto px-4 py-10 sm:py-12 space-y-7 animate-fade-in">
-              <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#cce3da] bg-[var(--sage-soft)] px-5 py-4">
+              <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#cce3da] bg-[var(--sage-soft)]/95 backdrop-blur-[2px] px-5 py-4">
                 <div className="flex items-center gap-2.5 text-[var(--sage)]">
                   <CheckCircle2 className="h-5 w-5 shrink-0" />
                   <div>
                     <div className="text-sm font-semibold">
-                      Models revealed · Ready to download
+                      Review saved · Wipe snow to reveal models
                     </div>
                     <div className="text-xs opacity-85">
-                      Thanks for your honest review.
+                      Thanks for your honest review. Downloads are unlocked below.
                     </div>
                   </div>
                 </div>
@@ -1167,7 +1081,7 @@ export default function HomePage() {
                   <div
                     key={item.side}
                     className={[
-                      "rounded-2xl border p-4 space-y-3 bg-[var(--surface)]",
+                      "rounded-2xl border p-4 space-y-3 bg-[var(--surface)]/95 backdrop-blur-[2px] shadow-xs",
                       item.picked ? "border-[var(--accent)]" : "border-[var(--border)]",
                     ].join(" ")}
                   >
@@ -1181,9 +1095,9 @@ export default function HomePage() {
                         </span>
                       )}
                     </div>
-                    <div className="font-mono text-base font-semibold text-[var(--ink)]">
-                      {item.model}
-                    </div>
+
+                    <SnowScratchReveal id={`snow-reveal-${item.side}`} text={item.model} />
+
                     <AudioPlayerCard
                       id={`reveal-${item.side}`}
                       label={item.label}
@@ -1216,7 +1130,7 @@ export default function HomePage() {
                 ))}
               </div>
 
-              <div className="rounded-xl border border-[var(--border)] bg-[var(--surface-muted)] px-4 py-3 text-xs text-[var(--ink-muted)] leading-relaxed">
+              <div className="rounded-xl border border-[var(--border)] bg-[var(--surface-muted)]/95 px-4 py-3 text-xs text-[var(--ink-muted)] leading-relaxed">
                 <strong className="text-[var(--ink)]">Credit model:</strong> When companies fund
                 voice evaluations on Voxona, 50% of the evaluation value returns to reviewers as
                 free TTS credits. Payouts are not active in this preview.
@@ -1226,13 +1140,10 @@ export default function HomePage() {
                 <button
                   type="button"
                   id="reveal-another-btn"
-                  onClick={() => {
-                    resetEvalState();
-                    setScreen("choose");
-                  }}
+                  onClick={openLab}
                   className="inline-flex items-center justify-center gap-2 rounded-xl bg-[var(--ink)] px-5 py-3.5 text-sm font-medium text-white hover:bg-[var(--accent)] transition-colors cursor-pointer"
                 >
-                  Generate another
+                  Generate free again
                 </button>
                 <button
                   type="button"
@@ -1247,8 +1158,8 @@ export default function HomePage() {
           </>
         )}
 
-        {/* 6. DASHBOARD (frontend-unlocked after 1+ review) */}
-        {screen === "dashboard" && <DashboardView onBack={() => setScreen("choose")} />}
+        {/* 5. DASHBOARD (frontend-unlocked after 1+ review) */}
+        {screen === "dashboard" && <DashboardView onGenerateFree={openLab} />}
       </main>
     </div>
   );

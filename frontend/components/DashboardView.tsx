@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { AlertTriangle, ArrowLeft, RefreshCw } from "lucide-react";
+import { AlertTriangle, ArrowRight, RefreshCw, Sparkles, Trophy } from "lucide-react";
 import {
   Bar,
   BarChart,
@@ -17,10 +17,10 @@ import { METRIC_META, type DashboardResponse } from "@/lib/types";
 import { AudioPlayerCard } from "./AudioPlayerCard";
 
 type DashboardViewProps = {
-  onBack: () => void;
+  onGenerateFree: () => void;
 };
 
-export function DashboardView({ onBack }: DashboardViewProps) {
+export function DashboardView({ onGenerateFree }: DashboardViewProps) {
   const [data, setData] = useState<DashboardResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -56,13 +56,22 @@ export function DashboardView({ onBack }: DashboardViewProps) {
     return (
       <div className="max-w-xl mx-auto px-4 py-12 space-y-4">
         <p className="text-sm text-red-700">{error || "No data available."}</p>
-        <button
-          type="button"
-          onClick={load}
-          className="inline-flex items-center gap-2 rounded-xl bg-[var(--ink)] px-4 py-2.5 text-sm font-medium text-white cursor-pointer"
-        >
-          <RefreshCw className="h-4 w-4" /> Retry
-        </button>
+        <div className="flex flex-wrap gap-2">
+          <button
+            type="button"
+            onClick={load}
+            className="inline-flex items-center gap-2 rounded-xl bg-[var(--ink)] px-4 py-2.5 text-sm font-medium text-white cursor-pointer"
+          >
+            <RefreshCw className="h-4 w-4" /> Retry
+          </button>
+          <button
+            type="button"
+            onClick={onGenerateFree}
+            className="inline-flex items-center gap-2 rounded-xl border border-[var(--border-strong)] bg-[var(--surface)] px-4 py-2.5 text-sm font-medium text-[var(--ink)] cursor-pointer"
+          >
+            <Sparkles className="h-4 w-4 text-[var(--accent)]" /> Generate free
+          </button>
+        </div>
       </div>
     );
   }
@@ -70,6 +79,70 @@ export function DashboardView({ onBack }: DashboardViewProps) {
   const modelNames = Object.keys(data.models);
   const modelA = modelNames[0] || "Model A";
   const modelB = modelNames[1] || "Model B";
+
+  // Fallback client-side leader calculation if backend hasn't redeployed winner yet
+  const aWr = data.models[modelA]?.win_rate || 0;
+  const bWr = data.models[modelB]?.win_rate || 0;
+  const aOv = data.models[modelA]?.overall || 0;
+  const bOv = data.models[modelB]?.overall || 0;
+  const leader =
+    data.count === 0
+      ? null
+      : data.winner ||
+        (aWr > bWr
+          ? {
+              model: modelA,
+              runner_up: modelB,
+              win_rate: aWr,
+              runner_up_win_rate: bWr,
+              avg_overall: aOv,
+              runner_up_overall: bOv,
+              tied: false,
+              based_on: "win_rate" as const,
+            }
+          : bWr > aWr
+            ? {
+                model: modelB,
+                runner_up: modelA,
+                win_rate: bWr,
+                runner_up_win_rate: aWr,
+                avg_overall: bOv,
+                runner_up_overall: aOv,
+                tied: false,
+                based_on: "win_rate" as const,
+              }
+            : aOv > bOv
+              ? {
+                  model: modelA,
+                  runner_up: modelB,
+                  win_rate: aWr,
+                  runner_up_win_rate: bWr,
+                  avg_overall: aOv,
+                  runner_up_overall: bOv,
+                  tied: false,
+                  based_on: "overall" as const,
+                }
+              : bOv > aOv
+                ? {
+                    model: modelB,
+                    runner_up: modelA,
+                    win_rate: bWr,
+                    runner_up_win_rate: aWr,
+                    avg_overall: bOv,
+                    runner_up_overall: aOv,
+                    tied: false,
+                    based_on: "overall" as const,
+                  }
+                : {
+                    model: null,
+                    runner_up: null,
+                    win_rate: aWr,
+                    runner_up_win_rate: bWr,
+                    avg_overall: aOv,
+                    runner_up_overall: bOv,
+                    tied: true,
+                    based_on: "tie" as const,
+                  });
 
   const categoryData = Object.entries(data.categories).map(([cat, st]) => ({
     name: cat,
@@ -98,15 +171,18 @@ export function DashboardView({ onBack }: DashboardViewProps) {
 
   return (
     <div className="max-w-4xl mx-auto px-4 py-8 sm:py-10 space-y-8 animate-fade-in">
-      <div className="flex items-center justify-between gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <button
           type="button"
-          id="dashboard-back-btn"
-          onClick={onBack}
-          className="inline-flex items-center gap-1.5 text-sm font-medium text-[var(--ink-muted)] hover:text-[var(--ink)] cursor-pointer"
+          id="dashboard-generate-btn"
+          onClick={onGenerateFree}
+          className="inline-flex items-center gap-2 rounded-full bg-[var(--ink)] px-4 py-2 text-xs sm:text-sm font-medium text-white hover:bg-[var(--accent)] transition-colors cursor-pointer"
         >
-          <ArrowLeft className="h-4 w-4" /> Back to lab
+          <Sparkles className="h-3.5 w-3.5" />
+          Generate free
+          <ArrowRight className="h-3.5 w-3.5" />
         </button>
+
         <button
           type="button"
           id="dashboard-refresh-btn"
@@ -167,6 +243,59 @@ export function DashboardView({ onBack }: DashboardViewProps) {
         </div>
       </div>
 
+      {/* Prominent "Best model so far" hero banner */}
+      {leader && (
+        <div
+          id="dashboard-leader-card"
+          className="rounded-2xl border border-[var(--accent)]/30 bg-[var(--surface)] p-5 sm:p-6 shadow-xs space-y-4"
+        >
+          <div className="flex flex-wrap items-start justify-between gap-4">
+            <div className="space-y-1.5">
+              <div className="inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-[var(--accent)]">
+                <Trophy className="h-3.5 w-3.5" />
+                {leader.tied
+                  ? "Dead heat right now"
+                  : data.preliminary
+                    ? "Currently leading (preliminary)"
+                    : "Best model by listener votes"}
+              </div>
+              <div className="font-mono text-2xl sm:text-3xl font-semibold tracking-tight text-[var(--ink)]">
+                {leader.tied ? `${modelA} & ${modelB}` : leader.model}
+              </div>
+              <p className="text-xs text-[var(--ink-muted)]">
+                {leader.tied
+                  ? `Tied at ${Math.round(leader.win_rate * 100)}% wins and ${leader.avg_overall.toFixed(2)}/5 overall across ${data.count} reviews.`
+                  : leader.based_on === "overall"
+                    ? `Win rates are tied (${Math.round(leader.win_rate * 100)}% each), leading on overall score (${leader.avg_overall.toFixed(2)} vs ${leader.runner_up_overall.toFixed(2)} out of 5).`
+                    : `Ahead of ${leader.runner_up} with ${Math.round(leader.win_rate * 100)}% vs ${Math.round(leader.runner_up_win_rate * 100)}% wins and ${leader.avg_overall.toFixed(2)}/5 overall.`}
+              </p>
+            </div>
+
+            {!leader.tied && (
+              <div className="flex items-center gap-4 rounded-xl bg-[var(--accent-soft)] px-4 py-3 shrink-0">
+                <div className="text-center">
+                  <div className="font-mono text-2xl font-semibold tabular-nums text-[var(--accent)]">
+                    {Math.round(leader.win_rate * 100)}%
+                  </div>
+                  <div className="text-[10px] uppercase tracking-wide text-[var(--ink-muted)]">
+                    Win rate
+                  </div>
+                </div>
+                <div className="h-8 w-px bg-[var(--accent)]/20" />
+                <div className="text-center">
+                  <div className="font-mono text-2xl font-semibold tabular-nums text-[var(--ink)]">
+                    {leader.avg_overall.toFixed(1)}
+                  </div>
+                  <div className="text-[10px] uppercase tracking-wide text-[var(--ink-muted)]">
+                    Avg / 5
+                  </div>
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
       {data.preliminary && (
         <div
           role="status"
@@ -198,9 +327,9 @@ export function DashboardView({ onBack }: DashboardViewProps) {
           </div>
         </div>
         <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4">
-          <div className="text-xs text-[var(--ink-soft)]">No preference</div>
-          <div className="mt-1 font-mono text-2xl font-semibold tabular-nums">
-            {Math.round((data.no_preference || 0) * 100)}%
+          <div className="text-xs text-[var(--ink-soft)] truncate">{modelB} wins</div>
+          <div className="mt-1 font-mono text-2xl font-semibold tabular-nums text-[var(--ink)]">
+            {Math.round((data.models[modelB]?.win_rate || 0) * 100)}%
           </div>
         </div>
       </div>
@@ -210,27 +339,36 @@ export function DashboardView({ onBack }: DashboardViewProps) {
       </div>
 
       {data.count === 0 ? (
-        <div className="rounded-2xl border border-dashed border-[var(--border-strong)] p-10 text-center text-sm text-[var(--ink-muted)]">
-          No submitted comparisons for this model pair yet. Complete one voice review to see live
-          charts here.
+        <div className="rounded-2xl border border-dashed border-[var(--border-strong)] p-10 text-center space-y-4">
+          <p className="text-sm text-[var(--ink-muted)]">
+            No submitted comparisons for this model pair yet. Complete one voice review to see live
+            charts here.
+          </p>
+          <button
+            type="button"
+            onClick={onGenerateFree}
+            className="inline-flex items-center gap-2 rounded-xl bg-[var(--ink)] px-5 py-3 text-sm font-medium text-white hover:bg-[var(--accent)] transition-colors cursor-pointer"
+          >
+            <Sparkles className="h-4 w-4" /> Generate free <ArrowRight className="h-4 w-4" />
+          </button>
         </div>
       ) : (
         <>
-          {/* Metric averages chart */}
+          {/* Metric averages chart (5 dimensions) */}
           <section className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-5 space-y-4">
             <div>
               <h2 className="text-base font-semibold text-[var(--ink)]">
                 Average ratings by dimension (1–5)
               </h2>
               <p className="text-xs text-[var(--ink-soft)]">
-                Quality, language, slang &amp; code-mix, pronunciation, emotion, pacing, overall.
+                Quality, language, slang &amp; code-mix, pronunciation, and overall.
               </p>
             </div>
             <div className="h-72 w-full">
               <ResponsiveContainer width="100%" height="100%">
                 <BarChart data={metricData} margin={{ top: 8, right: 8, left: -18, bottom: 8 }}>
                   <CartesianGrid strokeDasharray="3 3" stroke="#e4ded3" vertical={false} />
-                  <XAxis dataKey="name" tick={{ fontSize: 11, fill: "#59554d" }} interval={0} angle={-15} textAnchor="end" height={48} />
+                  <XAxis dataKey="name" tick={{ fontSize: 11, fill: "#59554d" }} interval={0} angle={-12} textAnchor="end" height={44} />
                   <YAxis domain={[0, 5]} tick={{ fontSize: 11, fill: "#59554d" }} />
                   <Tooltip contentStyle={{ background: "#fff", border: "1px solid #e4ded3", borderRadius: 12, fontSize: 12 }} />
                   <Legend wrapperStyle={{ fontSize: 12 }} />
@@ -247,7 +385,7 @@ export function DashboardView({ onBack }: DashboardViewProps) {
               <div>
                 <h2 className="text-base font-semibold text-[var(--ink)]">Win rate by category (%)</h2>
                 <p className="text-xs text-[var(--ink-soft)]">
-                  Compare where the newer model leads and where it falls behind.
+                  Compare where each model leads and where it falls behind.
                 </p>
               </div>
               <div className="h-64 w-full">
@@ -401,27 +539,27 @@ export function DashboardView({ onBack }: DashboardViewProps) {
                         <AudioPlayerCard
                           id={`loss-${idx}-a`}
                           label={modelA}
-                          sublabel={`Overall: ${loss.ratings[modelA]?.overall ?? "—"}/5`}
+                          sublabel="Lost"
                           src={loss.model_a_url}
                           isActive={activeAudio === `loss-${idx}-a`}
                           listened={!!listened[`loss-${idx}-a`]}
                           compact
                           onPlayRequest={setActiveAudio}
-                          onListened={(k) => setListened((p) => ({ ...p, [k]: true }))}
+                          onListened={() => setListened((p) => ({ ...p, [`loss-${idx}-a`]: true }))}
                         />
                       )}
                       {loss.model_b_url && (
                         <AudioPlayerCard
                           id={`loss-${idx}-b`}
                           label={modelB}
-                          sublabel={`Overall: ${loss.ratings[modelB]?.overall ?? "—"}/5`}
+                          sublabel="Preferred"
                           src={loss.model_b_url}
                           isActive={activeAudio === `loss-${idx}-b`}
                           listened={!!listened[`loss-${idx}-b`]}
                           compact
                           highlight
                           onPlayRequest={setActiveAudio}
-                          onListened={(k) => setListened((p) => ({ ...p, [k]: true }))}
+                          onListened={() => setListened((p) => ({ ...p, [`loss-${idx}-b`]: true }))}
                         />
                       )}
                     </div>
@@ -432,6 +570,26 @@ export function DashboardView({ onBack }: DashboardViewProps) {
           )}
         </>
       )}
+
+      {/* Bottom CTA so users can generate another pair right from the end of the dashboard */}
+      <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface-muted)] p-5 sm:p-6 flex flex-wrap items-center justify-between gap-4">
+        <div className="space-y-0.5">
+          <div className="text-base font-semibold text-[var(--ink)]">Want to test another line?</div>
+          <p className="text-xs text-[var(--ink-muted)]">
+            Generate two fresh voices in any of 11 Indian languages and download your favorite free.
+          </p>
+        </div>
+        <button
+          type="button"
+          id="dashboard-bottom-generate-btn"
+          onClick={onGenerateFree}
+          className="inline-flex items-center gap-2 rounded-xl bg-[var(--ink)] px-5 py-3 text-sm font-medium text-white hover:bg-[var(--accent)] transition-colors cursor-pointer shrink-0"
+        >
+          <Sparkles className="h-4 w-4" />
+          Generate free
+          <ArrowRight className="h-4 w-4" />
+        </button>
+      </div>
     </div>
   );
 }

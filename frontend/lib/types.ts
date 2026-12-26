@@ -17,8 +17,6 @@ export type MetricKey =
   | "language"
   | "slang"
   | "pronunciation"
-  | "emotion"
-  | "pacing"
   | "overall";
 
 export type Ratings = Record<MetricKey, number>;
@@ -103,6 +101,17 @@ export type GroupStats = {
   models: Record<string, ModelStats>;
 };
 
+export type WinnerSummary = {
+  model: string | null;
+  runner_up: string | null;
+  win_rate: number;
+  runner_up_win_rate: number;
+  avg_overall: number;
+  runner_up_overall: number;
+  tied: boolean;
+  based_on: "win_rate" | "overall" | "tie";
+};
+
 export type LossExample = {
   submitted_at: string;
   voice: string;
@@ -119,6 +128,7 @@ export type LossExample = {
 
 export type DashboardResponse = GroupStats & {
   testers: number;
+  winner?: WinnerSummary | null;
   insight: string;
   preliminary: boolean;
   languages: Record<string, GroupStats>;
@@ -141,8 +151,6 @@ export const METRIC_META: { key: MetricKey; label: string; hint: string }[] = [
   { key: "language", label: "Language", hint: "Fluency & accent" },
   { key: "slang", label: "Slang & mix", hint: "Code-mix & casual tone" },
   { key: "pronunciation", label: "Pronunciation", hint: "Names, numbers, words" },
-  { key: "emotion", label: "Emotion", hint: "Feeling & expression" },
-  { key: "pacing", label: "Pacing", hint: "Speed & pauses" },
   { key: "overall", label: "Overall", hint: "Total impression" },
 ];
 
