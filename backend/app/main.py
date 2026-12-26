@@ -321,7 +321,7 @@ def write_or_refine_script(req: ScriptRequest, request: Request):
         )
         user_msg = f"Write one crisp 12-second {lang_name} voice line about Voxona focusing on: {angle}."
         temp = 0.7
-        out_cap = 200
+        out_cap = 280
     else:
         system_msg = (
             f"You are a voice-over prompt editor preparing {lang_name} text for Sarvam Bulbul text-to-speech so it sounds warm, natural, and human — never robotic. "
