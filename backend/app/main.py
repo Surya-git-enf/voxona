@@ -286,7 +286,11 @@ _EL_CACHE_LOCK = threading.Lock()
 def _resolve_elevenlabs_voice(api_key: str, gender: str) -> str:
     """Resolve an ElevenLabs voice ID from env override or GET /v1/voices (safe for new accounts)."""
     target = (gender or "female").lower()
-    env_override = ELEVENLABS_VOICE_MALE if target == "male" else ELEVENLABS_VOICE_FEMALE
+    env_override = (
+        os.getenv("ELEVENLABS_VOICE_MALE", "").strip()
+        if target == "male"
+        else os.getenv("ELEVENLABS_VOICE_FEMALE", "").strip()
+    )
     if env_override:
         return env_override
 
@@ -300,7 +304,14 @@ def _resolve_elevenlabs_voice(api_key: str, gender: str) -> str:
         timeout=20.0,
     )
     if resp.status_code != 200:
-        raise RuntimeError(f"ElevenLabs voices lookup failed ({resp.status_code}): {resp.text[:200]}")
+        hint = ""
+        if resp.status_code == 401 and "voices_read" in resp.text:
+            hint = (
+                " Enable Voices -> Read (voices_read) and Text to Speech -> Access on your "
+                "ElevenLabs API key, then trigger Save & Redeploy on Render — or set "
+                "ELEVENLABS_VOICE_FEMALE / ELEVENLABS_VOICE_MALE env vars to skip lookup."
+            )
+        raise RuntimeError(f"ElevenLabs voices lookup failed ({resp.status_code}): {resp.text[:200]}{hint}")
 
     voices_list = resp.json().get("voices") or []
     if not voices_list:

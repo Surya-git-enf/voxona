@@ -115,7 +115,8 @@ class FakeQuery:
                         raise ValueError("duplicate comparison_id")
                 row = copy.deepcopy(item)
                 row.setdefault("id", str(uuid.uuid4()))
-                row.setdefault("created_at", "2026-12-25T13:00:00+00:00")
+                from datetime import datetime, timezone
+                row.setdefault("created_at", datetime.now(timezone.utc).isoformat())
                 rows.append(row)
                 inserted.append(copy.deepcopy(row))
             return SimpleNamespace(data=inserted)
