@@ -20,10 +20,60 @@ const jetbrainsMono = JetBrains_Mono({
   weight: ["400", "500", "600"],
 });
 
+const SITE_URL = "https://voxona-five.vercel.app";
+const OG_TITLE = "Voxona — Generate. Choose. Download.";
+const OG_DESCRIPTION =
+  "Two AI voices. 11 Indian languages. Hear them side by side, pick the one that sounds human, reveal the models, and download clean audio free. With Sarvam AI.";
+
 export const metadata: Metadata = {
-  title: "Voxona — An AI Voice Lab",
-  description:
-    "Generate audio across 11 languages, compare Voice A and Voice B with hidden labels, and rate quality, language, slang, and pronunciation to unlock free WAV downloads. With Sarvam AI.",
+  metadataBase: new URL(SITE_URL),
+  title: {
+    default: "Voxona — An AI Voice Lab",
+    template: "%s | Voxona",
+  },
+  description: OG_DESCRIPTION,
+  applicationName: "Voxona",
+  keywords: [
+    "Voxona",
+    "AI voice lab",
+    "Sarvam AI",
+    "Bulbul v4 Pro",
+    "Indian text to speech",
+    "TTS comparison",
+    "Hindi Telugu Tamil voice AI",
+  ],
+  alternates: {
+    canonical: "/",
+  },
+  openGraph: {
+    type: "website",
+    url: SITE_URL,
+    siteName: "Voxona",
+    locale: "en_IN",
+    title: OG_TITLE,
+    description: OG_DESCRIPTION,
+    images: [
+      {
+        url: "/og-image.jpg",
+        secureUrl: `${SITE_URL}/og-image.jpg`,
+        width: 1200,
+        height: 630,
+        type: "image/jpeg",
+        alt: "Voxona — An AI Voice Lab",
+      },
+    ],
+  },
+  twitter: {
+    card: "summary_large_image",
+    title: OG_TITLE,
+    description: OG_DESCRIPTION,
+    images: [
+      {
+        url: "/og-image.jpg",
+        alt: "Voxona — An AI Voice Lab",
+      },
+    ],
+  },
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
