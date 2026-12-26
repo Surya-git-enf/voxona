@@ -104,6 +104,7 @@ Tag = Literal[
     "other",
 ]
 
+import hashlib
 import logging
 
 logger = logging.getLogger("voxona")
@@ -114,8 +115,45 @@ PRO_SOUND_TAGS = ["LAUGH", "CRY", "SIGH", "COUGH"]
 _PRO_EMOTION_SET = set(PRO_EMOTION_TAGS)
 _PRO_SOUND_SET = set(PRO_SOUND_TAGS)
 
+# Map Bulbul v4 Pro tags -> ElevenLabs v3 official lowercase [bracket] audio tags
+_ELEVEN_V3_EMOTION_MAP = {
+    "happy": "[happy]",
+    "sad": "[sad]",
+    "angry": "[angry]",
+    "fear": "[nervously]",
+    "confused": "[curious]",
+    "lust": "[softly]",
+    "whisper": "[whispers]",
+    "shout": "[shouts]",
+}
+_ELEVEN_V3_SOUND_MAP = {
+    "LAUGH": "[laughs]",
+    "CRY": "[crying]",
+    "SIGH": "[sighs]",
+    "COUGH": "[coughs]",
+}
+_ELEVEN_V3_ALLOWED = {
+    "happy", "sad", "angry", "nervously", "curious", "softly", "whispers", "shouts",
+    "laughs", "crying", "sighs", "coughs", "chuckles", "gasps", "excited", "tired",
+    "calmly", "warmly", "playfully", "sarcastically",
+}
+
 # Matches inline emotion tags (<happy>, </sad>) and sound tags ([LAUGH], [/LAUGH])
 _TAG_PATTERN = re.compile(r"</?[a-zA-Z_ -]{1,24}>|\[/?[a-zA-Z_ -]{1,24}\]")
+
+# Matches parenthetical/asterisk stage directions like (shouting), (whispering), *laughs*
+# Restricted to known cue words so real prose like "(India)" or "(2026)" is untouched.
+_STAGE_WORDS = (
+    r"(?:happy|sad|angry|fear|fearful|scared|confused|lust|whisper(?:ing|s)?|"
+    r"shout(?:ing|s)?|scream(?:ing|s)?|yell(?:ing|s)?|laugh(?:ing|s)?|chuckle(?:s|ing)?|"
+    r"cry(?:ing|s)?|sob(?:bing|s)?|sigh(?:ing|s)?|cough(?:ing|s)?|gasp(?:ing|s)?|"
+    r"excited|sarcastic|playful|dramatic|tired|proud|warm(?:ly)?|soft(?:ly)?|"
+    r"nervous(?:ly)?|cheerful(?:ly)?|calm(?:ly)?|surprised|pause|silence|echo|yawn(?:ing|s)?)"
+)
+_STAGE_DIRECTION_PATTERN = re.compile(
+    rf"\(\s*{_STAGE_WORDS}\s*\)|\*\s*{_STAGE_WORDS}\s*\*",
+    re.IGNORECASE,
+)
 
 
 def _filter_pro_tag(match: re.Match) -> str:
@@ -138,20 +176,47 @@ def _filter_pro_tag(match: re.Match) -> str:
     return " "
 
 
+def _filter_eleven_v3_tag(match: re.Match) -> str:
+    """Translate official Pro tags to ElevenLabs v3 [bracket] tags; strip everything else."""
+    raw = match.group(0)
+    if raw.startswith("<") and raw.endswith(">"):
+        inner = raw[1:-1].strip()
+        if inner.startswith("/"):
+            return " "  # ElevenLabs v3 has no closing angle tags
+        return _ELEVEN_V3_EMOTION_MAP.get(inner.lower(), " ")
+    if raw.startswith("[") and raw.endswith("]"):
+        inner = raw[1:-1].strip()
+        if inner.startswith("/"):
+            return " "
+        upper = inner.upper()
+        if upper in _ELEVEN_V3_SOUND_MAP:
+            return _ELEVEN_V3_SOUND_MAP[upper]
+        lower = inner.lower()
+        if lower in _ELEVEN_V3_ALLOWED:
+            return f"[{lower}]"
+        return " "
+    return " "
+
+
 def prepare_text_for_model(text: str, model: str) -> str:
-    """Keep only valid emotion/sound tags for bulbul:v4-pro (and eleven_v3/v4); strip all tags elsewhere."""
+    """Keep only valid emotion/sound tags for each model; never let any model speak tag words."""
+    # Always remove (shouting) / *laughs* stage directions so no model reads them aloud
+    base = _STAGE_DIRECTION_PATTERN.sub(" ", text)
     if model == "bulbul:v4-pro":
-        cleaned = _TAG_PATTERN.sub(_filter_pro_tag, text)
+        cleaned = _TAG_PATTERN.sub(_filter_pro_tag, base)
         return re.sub(r"\s{2,}", " ", cleaned).strip()
     if model in ("eleven_v3", "eleven_v4"):
-        return text.strip()
-    cleaned = _TAG_PATTERN.sub(" ", text)
+        cleaned = _TAG_PATTERN.sub(_filter_eleven_v3_tag, base)
+        return re.sub(r"\s{2,}", " ", cleaned).strip()
+    cleaned = _TAG_PATTERN.sub(" ", base)
     return re.sub(r"\s{2,}", " ", cleaned).strip()
 
 
 def has_spoken_words(text: str) -> bool:
     """Prevent sending tag-only text (returns 400 on Bulbul v4 Pro)."""
-    return bool(_TAG_PATTERN.sub(" ", text).strip())
+    stripped = _STAGE_DIRECTION_PATTERN.sub(" ", text)
+    stripped = _TAG_PATTERN.sub(" ", stripped)
+    return bool(stripped.strip())
 
 
 # Simple in-memory per-IP rate limiter (sliding 60s window)
@@ -353,7 +418,7 @@ def _synth_tts(
     return base64.b64decode(r.audios[0])
 
 
-_EL_VOICE_CACHE: dict[str, str] = {}
+_EL_VOICE_CACHE: dict[tuple[str, str], str] = {}
 _EL_CACHE_LOCK = threading.Lock()
 
 
@@ -368,9 +433,11 @@ def _resolve_elevenlabs_voice(api_key: str, gender: str) -> str:
     if env_override:
         return env_override
 
+    key_fp = hashlib.sha256(api_key.encode("utf-8")).hexdigest()[:12]
+    cache_key = (key_fp, target)
     with _EL_CACHE_LOCK:
-        if target in _EL_VOICE_CACHE:
-            return _EL_VOICE_CACHE[target]
+        if cache_key in _EL_VOICE_CACHE:
+            return _EL_VOICE_CACHE[cache_key]
 
     resp = httpx.get(
         "https://api.elevenlabs.io/v1/voices",
@@ -397,8 +464,16 @@ def _resolve_elevenlabs_voice(api_key: str, gender: str) -> str:
     )
     voice_id = matched["voice_id"]
     with _EL_CACHE_LOCK:
-        _EL_VOICE_CACHE[target] = voice_id
+        _EL_VOICE_CACHE[cache_key] = voice_id
     return voice_id
+
+
+def _is_elevenlabs_fallbackable_error(err: Exception) -> bool:
+    s = str(err).lower()
+    return any(
+        tok in s
+        for tok in ("401", "403", "voices_read", "missing_permissions", "quota_exceeded", "unauthorized")
+    )
 
 
 def _synth_elevenlabs(
@@ -414,21 +489,35 @@ def _synth_elevenlabs(
     """Synthesize speech via ElevenLabs REST API (mp3_44100_128 works on Free & paid tiers)."""
     voice_id = _resolve_elevenlabs_voice(api_key, gender)
     prepared = prepare_text_for_model(text, model)
+    if not has_spoken_words(prepared):
+        raise ValueError("Add spoken words along with any emotion or sound tags.")
 
     speed_val = pace if pace is not None else TTS_PACE
     speed_clamped = max(0.7, min(1.2, float(speed_val)))
     temp_val = temperature if temperature is not None else TTS_TEMPERATURE
-    # Lower temperature => higher stability in ElevenLabs
-    stability = round(max(0.0, min(1.0, 1.0 - float(temp_val) * 0.65)), 2)
 
-    payload: dict = {
-        "text": prepared or text,
-        "model_id": model,
-        "voice_settings": {
+    if model in ("eleven_v3", "eleven_v4"):
+        # Eleven v3 uses discrete stability modes: 0.0 (Creative), 0.5 (Natural), 1.0 (Robust/monotone)
+        # Default 0.5 avoids robotic monotone delivery; omit speed (not supported on v3).
+        if temp_val >= 0.85:
+            stability = 0.0
+        elif temp_val <= 0.25:
+            stability = 1.0
+        else:
+            stability = 0.5
+        voice_settings: dict = {"stability": stability, "similarity_boost": 0.75}
+    else:
+        stability = round(max(0.0, min(1.0, 1.0 - float(temp_val) * 0.65)), 2)
+        voice_settings = {
             "stability": stability,
             "similarity_boost": 0.75,
             "speed": speed_clamped,
-        },
+        }
+
+    payload: dict = {
+        "text": prepared,
+        "model_id": model,
+        "voice_settings": voice_settings,
     }
     # ElevenLabs Multilingual v2 rejects language_code
     if model != "eleven_multilingual_v2":
@@ -449,6 +538,35 @@ def _synth_elevenlabs(
 @app.get("/health")
 def health():
     return {"ok": True}
+
+
+@app.get("/api/health/providers")
+def health_providers(request: Request):
+    """Non-secret diagnostic check for configured TTS providers."""
+    check_rate_limit(f"healthp:{client_ip(request)}", 12)
+    sarvam_ok = bool(os.getenv("SARVAM_API_KEY", "").strip())
+    el_key = get_elevenlabs_api_key()
+    el_status: dict = {"configured": bool(el_key)}
+    if el_key:
+        female_ov = bool(os.getenv("ELEVENLABS_VOICE_FEMALE", "").strip())
+        male_ov = bool(os.getenv("ELEVENLABS_VOICE_MALE", "").strip())
+        el_status["voice_overrides"] = {"female": female_ov, "male": male_ov}
+        try:
+            resp = httpx.get(
+                "https://api.elevenlabs.io/v1/voices",
+                headers={"xi-api-key": el_key},
+                timeout=10.0,
+            )
+            el_status["voices_http_status"] = resp.status_code
+            el_status["ok"] = resp.status_code == 200 or (female_ov and male_ov)
+            if resp.status_code == 200:
+                el_status["voices_count"] = len(resp.json().get("voices") or [])
+            else:
+                el_status["missing_voices_read"] = "voices_read" in resp.text
+        except Exception as exc:
+            el_status["ok"] = False
+            el_status["error"] = type(exc).__name__
+    return {"sarvam_configured": sarvam_ok, "elevenlabs": el_status}
 
 
 @app.get("/api/config")
@@ -804,7 +922,7 @@ def generate_custom(req: GenerateRequest, request: Request):
     }
     gender = v.get("gender", "female")
 
-    def _run_model(model_id: str) -> tuple[bytes, str, str]:
+    def _run_model(model_id: str, sv_client) -> tuple[bytes, str, str]:
         if is_elevenlabs_model(model_id):
             data = _synth_elevenlabs(
                 el_key,
@@ -817,13 +935,37 @@ def generate_custom(req: GenerateRequest, request: Request):
             )
             return data, "mp3", "audio/mpeg"
         data = _synth_tts(
-            sarvam, text, req.language, model_id, v[model_id], gender=gender, **synth_opts
+            sv_client, text, req.language, model_id, v[model_id], gender=gender, **synth_opts
         )
         return data, "wav", "audio/wav"
 
+    def _run_with_fallback(model_id: str, other_model: str) -> tuple[str, bytes, str, str]:
+        try:
+            data, ext, ct = _run_model(model_id, sarvam)
+            return model_id, data, ext, ct
+        except Exception as err:
+            if is_elevenlabs_model(model_id) and _is_elevenlabs_fallbackable_error(err):
+                sv_client = sarvam or get_sarvam_client()
+                if sv_client is not None:
+                    for fb_model in ("bulbul:v3", "bulbul:v4-pro"):
+                        if fb_model == other_model or not v.get(fb_model):
+                            continue
+                        try:
+                            logger.warning(
+                                "ElevenLabs %s unavailable (%s); falling back to %s",
+                                model_id,
+                                str(err)[:160],
+                                fb_model,
+                            )
+                            data, ext, ct = _run_model(fb_model, sv_client)
+                            return fb_model, data, ext, ct
+                        except Exception as fb_err:
+                            logger.warning("Fallback %s also failed: %s", fb_model, str(fb_err)[:160])
+            raise
+
     try:
-        left_audio, left_ext, left_ct = _run_model(left)
-        right_audio, right_ext, right_ct = _run_model(right)
+        left, left_audio, left_ext, left_ct = _run_with_fallback(left, right)
+        right, right_audio, right_ext, right_ct = _run_with_fallback(right, left)
     except ValueError as e:
         raise HTTPException(400, str(e)) from e
     except Exception as e:

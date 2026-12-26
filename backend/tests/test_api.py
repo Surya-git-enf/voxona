@@ -824,3 +824,104 @@ def test_bulbul_v4_pro_guards_and_fallback(reset_state, monkeypatch):
     assert "422" in r422.json()["detail"]
     assert "not enabled" in r422.json()["detail"].lower()
 
+
+def test_elevenlabs_v3_tags_health_and_fallback(reset_state, monkeypatch):
+    _, fake_sarvam = reset_state
+    client = TestClient(main_mod.app)
+
+    # 1. Stage directions like (shouting) / *laughs* stripped across ALL models; prose "(India)" kept
+    raw = "<happy> (shouting) Hello Voxona (India)! [LAUGH] *sighs* <shouting> Welcome </sad> [/LAUGH]"
+    pro = main_mod.prepare_text_for_model(raw, "bulbul:v4-pro")
+    el_v3 = main_mod.prepare_text_for_model(raw, "eleven_v3")
+    el_flash = main_mod.prepare_text_for_model(raw, "eleven_flash_v2_5")
+    b_flash = main_mod.prepare_text_for_model(raw, "bulbul:v4-flash")
+
+    for s in (pro, el_v3, el_flash, b_flash):
+        assert "shouting" not in s.lower()
+        assert "sighs" not in s.lower() or s is el_v3  # only allowed as bracketed tag on v3
+        assert "(India)" in s
+
+    # On ElevenLabs v3: angle tags converted to [bracket], zero '<' or '>' remain
+    assert "<" not in el_v3 and ">" not in el_v3
+    assert "[happy]" in el_v3 and "[laughs]" in el_v3
+    assert "[shouting]" not in el_v3
+    assert "[/LAUGH]" not in el_v3
+    # On Flash models: zero tags remain
+    assert "<" not in el_flash and "[" not in el_flash
+    assert "<" not in b_flash and "[" not in b_flash
+
+    # 2. eleven_v3 sends discrete Natural stability=0.5 and omits unsupported speed
+    monkeypatch.setattr(main_mod, "get_elevenlabs_api_key", lambda: "el-key-v3")
+    monkeypatch.setattr(main_mod, "CHALLENGER_MODELS", ["eleven_v3"])
+    main_mod._EL_VOICE_CACHE.clear()
+    captured = []
+
+    def fake_get_ok(url, headers=None, timeout=20.0):
+        if "v1/voices" in url:
+            return SimpleNamespace(
+                status_code=200,
+                json=lambda: {"voices": [{"voice_id": "v1", "labels": {"gender": "female"}}]},
+                text="",
+            )
+        return SimpleNamespace(status_code=200, content=b"RIFF")
+
+    def fake_post_ok(url, params=None, headers=None, json=None, timeout=45.0):
+        captured.append(json)
+        return SimpleNamespace(status_code=200, content=b"ID3mp3", text="")
+
+    monkeypatch.setattr(main_mod.httpx, "get", fake_get_ok)
+    monkeypatch.setattr(main_mod.httpx, "post", fake_post_ok)
+    tid = str(uuid.uuid4())
+    r = client.post(
+        "/api/generate",
+        json={"tester_id": tid, "language": "en", "voice": "simran-en", "text": "<shout> Hello there (shouting)"},
+    )
+    assert r.status_code == 200
+    assert captured[0]["voice_settings"]["stability"] == 0.5
+    assert "speed" not in captured[0]["voice_settings"]
+    assert "<" not in captured[0]["text"] and "shouting" not in captured[0]["text"].lower()
+    assert "[shouts]" in captured[0]["text"]
+
+    # 3. Health providers endpoint reports status without leaking keys
+    hp = client.get("/api/health/providers")
+    assert hp.status_code == 200
+    assert hp.json()["elevenlabs"]["ok"] is True
+    assert "el-key-v3" not in hp.text
+
+    # 4. On 401 voices_read, falls back honestly to bulbul:v3 and records ACTUAL model ID
+    monkeypatch.setattr(main_mod, "get_elevenlabs_api_key", lambda: "el-bad-key")
+
+    def fake_get_401(url, headers=None, timeout=20.0):
+        if "v1/voices" in url:
+            return SimpleNamespace(
+                status_code=401,
+                text='{"detail":{"status":"missing_permissions","message":"missing voices_read"}}',
+            )
+        return SimpleNamespace(status_code=200, content=b"RIFF")
+
+    monkeypatch.setattr(main_mod.httpx, "get", fake_get_401)
+    hp_bad = client.get("/api/health/providers").json()
+    assert hp_bad["elevenlabs"]["ok"] is False
+    assert hp_bad["elevenlabs"]["missing_voices_read"] is True
+
+    g_fb = client.post(
+        "/api/generate",
+        json={"tester_id": str(uuid.uuid4()), "language": "hi", "voice": "ritu-hi", "text": "नमस्ते Voxona"},
+    )
+    assert g_fb.status_code == 200
+    cid_fb = g_fb.json()["comparison_id"]
+    sub_fb = client.post(
+        "/api/submit",
+        json={
+            "comparison_id": cid_fb,
+            "tester_id": g_fb.json()["comparison_id"] and reset_state[0].store["comparisons"][-1]["tester_id"],
+            "preferred": "left",
+            "left": sample_rating(4),
+            "right": sample_rating(4),
+        },
+    )
+    assert sub_fb.status_code == 200
+    assert {sub_fb.json()["left_model"], sub_fb.json()["right_model"]} == {"bulbul:v4-flash", "bulbul:v3"}
+    assert any(c[2] == "bulbul:v3" for c in fake_sarvam.calls)
+
+

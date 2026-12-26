@@ -242,11 +242,15 @@ export function refineScriptLocally(raw: string, maxChars = 420): string {
   let text = raw.replace(/\s+/g, " ").trim();
   if (!text) return "";
 
-  text = text.replace(/\[[a-zA-Z_ -]{1,24}\]/g, (match) => {
+  text = text.replace(/\[\/?[a-zA-Z_ -]{1,24}\]/g, (match) => {
     const mapped = SPOKEN_CUE_MAP[match.toLowerCase()];
     return mapped !== undefined ? mapped : " ";
   });
-  text = text.replace(/<[a-zA-Z_ -]{1,24}>/g, " ");
+  text = text.replace(/<\/?[a-zA-Z_ -]{1,24}>/g, " ");
+  text = text.replace(
+    /\(\s*(?:happy|sad|angry|fear|scared|confused|whisper(?:ing|s)?|shout(?:ing|s)?|scream(?:ing|s)?|yell(?:ing|s)?|laugh(?:ing|s)?|cry(?:ing|s)?|sigh(?:ing|s)?|cough(?:ing|s)?|excited|sarcastic|playful|dramatic|tired|proud|warm(?:ly)?|soft(?:ly)?|surprised|pause|silence|echo|yawn(?:ing|s)?)\s*\)|\*\s*(?:happy|sad|angry|fear|scared|confused|whisper(?:ing|s)?|shout(?:ing|s)?|scream(?:ing|s)?|yell(?:ing|s)?|laugh(?:ing|s)?|cry(?:ing|s)?|sigh(?:ing|s)?|cough(?:ing|s)?|excited|sarcastic|playful|dramatic|tired|proud|warm(?:ly)?|soft(?:ly)?|surprised|pause|silence|echo|yawn(?:ing|s)?)\s*\*/gi,
+    " "
+  );
 
   text = text
     .replace(/\.\.\.|…/g, ",")
