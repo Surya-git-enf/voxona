@@ -185,12 +185,24 @@ class FakeDB:
 class FakeSarvam:
     def __init__(self):
         self.calls = []
+        self.chat_calls = []
+        self.chat_reply = "Wait... are we seriously skipping gym again?! Haha, fine — 2027 starts tomorrow!"
+        self.chat_fail = False
         self.text_to_speech = SimpleNamespace(convert=self._convert)
+        self.chat = SimpleNamespace(completions_v2=self._chat_v2)
 
     def _convert(self, *, text, language_code, model, speaker, request_options=None):
         self.calls.append((text, language_code, model, speaker))
         audio = base64.b64encode(f"RIFF-{model}-{speaker}".encode()).decode()
         return SimpleNamespace(audios=[audio])
+
+    def _chat_v2(self, *, model, messages, temperature=None, max_tokens=None, request_options=None):
+        self.chat_calls.append((model, messages, temperature, max_tokens))
+        if self.chat_fail:
+            raise RuntimeError("LLM timeout")
+        return SimpleNamespace(
+            choices=[SimpleNamespace(message=SimpleNamespace(content=self.chat_reply))]
+        )
 
 
 # Inject fake supabase module before importing app.main
@@ -456,3 +468,49 @@ def test_daily_generation_limit_and_download_allowlist(monkeypatch):
     assert main_mod.is_download_allowed("bulbul:v3") is True
     assert main_mod.is_download_allowed("bulbul:v4-flash") is False
     assert main_mod.is_download_allowed("bulbul:v4-pro") is False
+
+
+def test_script_writer_and_refiner(reset_state, monkeypatch):
+    _, fake_sarvam = reset_state
+    client = TestClient(main_mod.app)
+
+    # Empty refine rejected
+    assert client.post("/api/script", json={"language": "hi", "mode": "refine", "text": "  "}).status_code == 400
+
+    # Generate strips tags when USES_PRO_TAGS is False
+    monkeypatch.setattr(main_mod, "USES_PRO_TAGS", False)
+    fake_sarvam.chat_reply = '"<excited> Wait... are we seriously doing this?! [LAUGH] Happy 2027!"'
+    g = client.post("/api/script", json={"language": "en", "mode": "generate", "vibe": "seasonal"})
+    assert g.status_code == 200
+    body = g.json()
+    assert body["model"] == "sarvam-105b-conversations"
+    assert body["tags_used"] is False
+    assert "<" not in body["text"] and "[" not in body["text"]
+    assert "Wait... are we seriously doing this?!" in body["text"]
+
+    # Refine preserves user intent and passes prompt to sarvam-105b-conversations
+    fake_sarvam.chat_reply = "NO, for real this time — we are shipping Voxona before midnight!"
+    r = client.post(
+        "/api/script",
+        json={"language": "en", "mode": "refine", "text": "[excited] we are shipping voxona tonight"},
+    )
+    assert r.status_code == 200
+    assert r.json()["text"] == "NO, for real this time — we are shipping Voxona before midnight!"
+    assert fake_sarvam.chat_calls[-1][0] == "sarvam-105b-conversations"
+
+    # Pro mode keeps tags
+    monkeypatch.setattr(main_mod, "USES_PRO_TAGS", True)
+    fake_sarvam.chat_reply = "<happy> Happy New Year! [LAUGH]"
+    p = client.post("/api/script", json={"language": "en", "mode": "generate"})
+    assert p.status_code == 200
+    assert p.json()["tags_used"] is True
+    assert "<happy>" in p.json()["text"] and "[LAUGH]" in p.json()["text"]
+
+    # Generate falls back gracefully to curated seasonal prompt on LLM error
+    monkeypatch.setattr(main_mod, "USES_PRO_TAGS", False)
+    fake_sarvam.chat_fail = True
+    fb = client.post("/api/script", json={"language": "hi", "mode": "generate"})
+    assert fb.status_code == 200
+    assert fb.json()["model"] == "curated-fallback"
+    assert "<" not in fb.json()["text"] and "[" not in fb.json()["text"]
+    assert len(fb.json()["text"]) > 40

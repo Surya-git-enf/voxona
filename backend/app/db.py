@@ -12,7 +12,11 @@ MODELS = [
     os.getenv("MODEL_B", "bulbul:v3"),
 ]
 
-# Matches bulbul:v4-pro max limit (500 chars including emotion/sound tags)
+# Sarvam LLM tuned for fast, colloquial spoken Indic dialogue (no reasoning overhead)
+SCRIPT_MODEL = os.getenv("SCRIPT_MODEL", "sarvam-105b-conversations")
+USES_PRO_TAGS = "bulbul:v4-pro" in MODELS
+
+# Matches bulbul:v4-pro max limit (500 chars including tags)
 MAX_GEN_CHARS = int(os.getenv("MAX_GEN_CHARS", "500"))
 USER_DAILY_GEN_LIMIT = int(os.getenv("USER_DAILY_GEN_LIMIT", "3"))
 GLOBAL_DAILY_GEN_LIMIT = int(os.getenv("GLOBAL_DAILY_GEN_LIMIT", "50"))

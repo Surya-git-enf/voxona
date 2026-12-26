@@ -89,11 +89,13 @@ Once Sarvam enables `bulbul:v4-pro` on your account:
 ## API Endpoints
 
 - `GET /health` — Health check
-- `GET /api/voices?language=hi|te` — Voice options
+- `GET /api/languages` — All 11 supported languages
+- `GET /api/voices?language=<code>` — Expressive Female/Male voice options with style & emotion metadata
+- `POST /api/script` — AI script writer & refiner powered by **`sarvam-105b-conversations`** (`mode`: `"generate"` | `"refine"`, punctuation-tuned for natural speech on `bulbul:v4-flash`/`v3`)
 - `POST /api/profile` — Save optional name, experience level, and consent
-- `GET /api/next?tester_id=<uuid>&language=hi|te&voice=<id>` — Next blind benchmark pair
-- `POST /api/generate` — Generate capped blind A/B pair from custom text
-- `POST /api/submit` — Submit evaluation, reveal models, unlock download & award credits
+- `GET /api/next?tester_id=<uuid>&language=<code>&voice=<id>` — Next benchmark pair (random A/B order)
+- `POST /api/generate` — Generate capped voice pair from custom text (random A/B order)
+- `POST /api/submit` — Submit mandatory star ratings, reveal models, unlock WAV download & award credits
 - `GET /api/download/{comparison_id}/{left|right}?tester_id=<uuid>` — Evaluation-gated `.wav` download (`403` before submit)
 - `GET /api/wallet?tester_id=<uuid>` — Credit balance & history
 - `GET /api/dashboard` — Public anonymized stats, failure tags, and up to 3 `MODEL_A` losses (no `tester_id` or `note`)

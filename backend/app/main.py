@@ -25,8 +25,10 @@ from .db import (
     GLOBAL_DAILY_GEN_LIMIT,
     MAX_GEN_CHARS,
     MODELS,
+    SCRIPT_MODEL,
     SUPABASE_URL,
     USER_DAILY_GEN_LIMIT,
+    USES_PRO_TAGS,
     db,
     get_sarvam_client,
 )
@@ -45,8 +47,14 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-with open(os.path.join(os.path.dirname(__file__), "..", "voices.json"), encoding="utf-8") as f:
+_BACKEND_DIR = os.path.join(os.path.dirname(__file__), "..")
+with open(os.path.join(_BACKEND_DIR, "voices.json"), encoding="utf-8") as f:
     VOICES = json.load(f)
+with open(os.path.join(_BACKEND_DIR, "prompts.json"), encoding="utf-8") as f:
+    _PROMPTS = json.load(f)
+SEASONAL_FALLBACKS = {
+    p["language"]: p["text"] for p in _PROMPTS if p.get("category") == "seasonal"
+}
 
 METRICS = ["quality", "language", "slang", "pronunciation", "emotion", "pacing", "overall"]
 
@@ -65,6 +73,8 @@ LANGUAGES = [
     {"code": "od", "name": "Odia", "native": "ଓଡ଼ିଆ"},
     {"code": "en", "name": "English (India)", "native": "English"},
 ]
+
+LANGUAGE_NAMES = {l["code"]: l["name"] for l in LANGUAGES}
 
 Tag = Literal[
     "name",
@@ -142,6 +152,13 @@ class GenerateRequest(BaseModel):
     language: LanguageCode
     voice: str
     text: str = Field(min_length=3, max_length=500)
+
+
+class ScriptRequest(BaseModel):
+    language: LanguageCode
+    mode: Literal["generate", "refine"]
+    text: str = Field("", max_length=500)
+    vibe: Literal["seasonal", "genz", "ad", "story", "funny"] = "seasonal"
 
 
 class ProfileRequest(BaseModel):
@@ -233,6 +250,110 @@ def voices(language: LanguageCode):
         for v in VOICES
         if v["language"] == language
     ]
+
+
+def _clean_script_output(raw: str, allow_tags: bool, max_chars: int = 450) -> str:
+    text = raw.strip()
+    if text.startswith("```"):
+        text = re.sub(r"^```[a-zA-Z]*\s*|\s*```$", "", text).strip()
+    if len(text) >= 2 and text[0] in ('"', "'", "“") and text[-1] in ('"', "'", "”"):
+        text = text[1:-1].strip()
+    if not allow_tags:
+        text = _TAG_PATTERN.sub(" ", text)
+    text = re.sub(r"\s{2,}", " ", text).strip()
+    if len(text) > max_chars:
+        cut = text[:max_chars].rsplit(" ", 1)[0]
+        text = (cut or text[:max_chars]).rstrip(",;:-— ") + "!"
+    return text
+
+
+@app.post("/api/script")
+def write_or_refine_script(req: ScriptRequest, request: Request):
+    check_rate_limit(f"script:{client_ip(request)}", 20)
+    lang_name = LANGUAGE_NAMES[req.language]
+    raw_text = req.text.strip()
+
+    if req.mode == "refine" and len(raw_text) < 2:
+        raise HTTPException(400, "Enter some text first to refine it.")
+
+    tag_rule = (
+        "You MAY include a few inline Sarvam Bulbul v4 Pro tags like <happy>, <excited>, <whisper>, <sarcastic>, <sad>, [LAUGH], or [SIGH] where natural."
+        if USES_PRO_TAGS
+        else (
+            "Do NOT output ANY bracket or angle tags (no [laughing], no <happy>, no SSML, no stage directions). "
+            "Trigger emotion strictly through punctuation and spoken phrasing: pauses with '...' or '—', "
+            "punchy exclamations '!', rhetorical questions '?!', occasional ALL-CAPS emphasis on 1-2 English words "
+            "(like 'NO, seriously!'), and natural spoken laughs/fillers in the native script (like 'Haha,' or 'हाहा,' or 'హహ,')."
+        )
+    )
+
+    if req.mode == "generate":
+        vibe_desc = {
+            "seasonal": "hilarious, cozy, dramatic late-December 2026 Christmas / New Year's Eve Gen Z vibe (winter blankets, biryani/chai/coffee cravings, broken 2026 resolutions, 2027 comeback energy)",
+            "genz": "punchy Gen Z everyday voice note with relatable slang and funny mood shifts",
+            "ad": "high-energy, warm Indian festive promo script",
+            "story": "vivid, emotional short story teaser with suspense and warmth",
+            "funny": "playful, sarcastic mini-rant that makes the listener laugh out loud",
+        }[req.vibe]
+        system_msg = (
+            f"You write short spoken voice-over scripts for {lang_name} text-to-speech. "
+            f"Use authentic native {lang_name} script for Indic words, mixing natural English words the way young Indians actually talk. "
+            f"Write 2 to 4 punchy sentences (180 to 320 characters total, strictly under 420 characters). "
+            f"Make it feel wild, real, expressive, and fun to hear aloud — never robotic or formal. {tag_rule} "
+            f"Return ONLY the spoken script with zero quotes, titles, or explanations."
+        )
+        user_msg = f"Write a fresh {lang_name} voice script with a {vibe_desc}."
+        temp = 0.88
+    else:
+        system_msg = (
+            f"You are an expert voice director refining a {lang_name} text-to-speech script so it sounds natural, emotional, and human — never robotic. "
+            f"Keep the user's exact meaning and language (native {lang_name} script for Indic words, natural English code-mix allowed). "
+            f"If the input has informal cues like [excited], [whispering], [laughing], or [sigh], convert them into natural spoken phrasing and punctuation. "
+            f"Stay strictly under 420 characters. {tag_rule} "
+            f"Return ONLY the refined spoken script with zero quotes or explanations."
+        )
+        user_msg = f"Refine this script for expressive speech:\n{raw_text}"
+        temp = 0.55
+
+    sarvam = get_sarvam_client()
+    if sarvam is None:
+        if req.mode == "generate":
+            fallback = _clean_script_output(
+                SEASONAL_FALLBACKS.get(req.language, SEASONAL_FALLBACKS["en"]),
+                allow_tags=USES_PRO_TAGS,
+            )
+            return {"text": fallback, "model": "curated", "mode": req.mode, "tags_used": USES_PRO_TAGS}
+        raise HTTPException(503, "Script refiner is not configured on this server.")
+
+    try:
+        resp = sarvam.chat.completions_v2(
+            model=SCRIPT_MODEL,
+            messages=[
+                {"role": "system", "content": system_msg},
+                {"role": "user", "content": user_msg},
+            ],
+            temperature=temp,
+            max_tokens=260,
+            request_options={"timeout_in_seconds": 25},
+        )
+        content = resp.choices[0].message.content or ""
+        cleaned = _clean_script_output(content, allow_tags=USES_PRO_TAGS)
+        if len(cleaned) < 5:
+            raise ValueError("Empty response from script model")
+        return {
+            "text": cleaned,
+            "model": SCRIPT_MODEL,
+            "mode": req.mode,
+            "tags_used": USES_PRO_TAGS,
+        }
+    except Exception as e:
+        if req.mode == "generate":
+            fallback = _clean_script_output(
+                SEASONAL_FALLBACKS.get(req.language, SEASONAL_FALLBACKS["en"]),
+                allow_tags=USES_PRO_TAGS,
+            )
+            return {"text": fallback, "model": "curated-fallback", "mode": req.mode, "tags_used": USES_PRO_TAGS}
+        raise HTTPException(502, f"Could not refine script right now: {e}") from e
 
 
 @app.post("/api/profile")
