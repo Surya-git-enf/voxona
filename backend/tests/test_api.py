@@ -201,6 +201,8 @@ class FakeSarvam:
         speaker,
         speech_sample_rate=None,
         pace=None,
+        pitch=None,
+        loudness=None,
         enable_preprocessing=None,
         temperature=None,
         request_options=None,
@@ -214,6 +216,8 @@ class FakeSarvam:
                 "speaker": speaker,
                 "speech_sample_rate": speech_sample_rate,
                 "pace": pace,
+                "pitch": pitch,
+                "loudness": loudness,
                 "enable_preprocessing": enable_preprocessing,
                 "temperature": temperature,
                 "request_options": request_options,
@@ -550,3 +554,50 @@ def test_script_writer_and_refiner(reset_state, monkeypatch):
     assert "..." not in fb.json()["text"]
     assert "Voxona" in fb.json()["text"]
     assert 40 < len(fb.json()["text"]) <= 200
+
+
+def test_public_config_and_voice_settings(reset_state):
+    _, fake_sarvam = reset_state
+    client = TestClient(main_mod.app)
+
+    cfg = client.get("/api/config")
+    assert cfg.status_code == 200
+    body = cfg.json()
+    assert 48000 in body["sample_rates"]
+    assert body["defaults"]["sample_rate"] == 48000
+    assert body["defaults"]["pace"] == 1.0
+    assert "bulbul" not in str(body)
+
+    tid = str(uuid.uuid4())
+    # Out-of-range pace rejected
+    bad = client.post(
+        "/api/generate",
+        json={"tester_id": tid, "language": "hi", "voice": "ritu-hi", "text": "नमस्ते दोस्त", "pace": 3.5},
+    )
+    assert bad.status_code == 422
+
+    # Valid custom overrides forwarded identically to both models
+    ok = client.post(
+        "/api/generate",
+        json={
+            "tester_id": tid,
+            "language": "hi",
+            "voice": "ritu-hi",
+            "text": "नमस्ते दोस्त",
+            "pace": 1.15,
+            "pitch": -0.1,
+            "loudness": 1.3,
+            "temperature": 0.45,
+            "sample_rate": 24000,
+            "enable_preprocessing": False,
+        },
+    )
+    assert ok.status_code == 200
+    assert len(fake_sarvam.call_kwargs) == 2
+    for kw in fake_sarvam.call_kwargs:
+        assert kw["pace"] == 1.15
+        assert kw["pitch"] == -0.1
+        assert kw["loudness"] == 1.3
+        assert kw["temperature"] == 0.45
+        assert kw["speech_sample_rate"] == 24000
+        assert kw["enable_preprocessing"] is False

@@ -21,6 +21,8 @@ from pydantic import BaseModel, Field
 
 from .db import (
     ALLOW_DOWNLOAD_MODELS,
+    ANCHOR_MODEL,
+    CHALLENGER_MODELS,
     CREDITS_PER_EVAL,
     GLOBAL_DAILY_GEN_LIMIT,
     MAX_GEN_CHARS,
@@ -28,7 +30,9 @@ from .db import (
     SCRIPT_MODEL,
     SUPABASE_URL,
     TTS_ENABLE_PREPROCESSING,
+    TTS_LOUDNESS,
     TTS_PACE,
+    TTS_PITCH,
     TTS_SAMPLE_RATE,
     TTS_TEMPERATURE,
     USER_DAILY_GEN_LIMIT,
@@ -152,11 +156,20 @@ class Submit(BaseModel):
     note: str = Field("", max_length=500)
 
 
+SampleRate = Literal[8000, 16000, 22050, 24000, 32000, 44100, 48000]
+
+
 class GenerateRequest(BaseModel):
     tester_id: UUID
     language: LanguageCode
     voice: str
     text: str = Field(min_length=3, max_length=500)
+    pace: float | None = Field(default=None, ge=0.5, le=2.0)
+    pitch: float | None = Field(default=None, ge=-0.5, le=0.5)
+    loudness: float | None = Field(default=None, ge=0.1, le=2.5)
+    temperature: float | None = Field(default=None, ge=0.01, le=1.0)
+    sample_rate: SampleRate | None = None
+    enable_preprocessing: bool | None = None
 
 
 class ScriptRequest(BaseModel):
@@ -218,21 +231,38 @@ def prompt_meta(c: dict) -> dict:
     }
 
 
-def _synth_tts(sarvam, text: str, language: str, model: str, speaker: str) -> bytes:
+def _synth_tts(
+    sarvam,
+    text: str,
+    language: str,
+    model: str,
+    speaker: str,
+    *,
+    pace: float | None = None,
+    pitch: float | None = None,
+    loudness: float | None = None,
+    temperature: float | None = None,
+    sample_rate: int | None = None,
+    enable_preprocessing: bool | None = None,
+) -> bytes:
     prepared = prepare_text_for_model(text, model)
     kwargs = {
         "text": prepared or text,
         "language_code": f"{language}-IN",
         "model": model,
         "speaker": speaker,
-        "speech_sample_rate": TTS_SAMPLE_RATE,
-        "pace": TTS_PACE,
+        "speech_sample_rate": sample_rate if sample_rate is not None else TTS_SAMPLE_RATE,
+        "pace": pace if pace is not None else TTS_PACE,
+        "pitch": pitch if pitch is not None else TTS_PITCH,
+        "loudness": loudness if loudness is not None else TTS_LOUDNESS,
     }
     if model == "bulbul:v4-pro":
         kwargs["request_options"] = {"timeout_in_seconds": 90}
     else:
-        kwargs["enable_preprocessing"] = TTS_ENABLE_PREPROCESSING
-        kwargs["temperature"] = TTS_TEMPERATURE
+        kwargs["enable_preprocessing"] = (
+            enable_preprocessing if enable_preprocessing is not None else TTS_ENABLE_PREPROCESSING
+        )
+        kwargs["temperature"] = temperature if temperature is not None else TTS_TEMPERATURE
     r = sarvam.text_to_speech.convert(**kwargs)
     return base64.b64decode(r.audios[0])
 
@@ -240,6 +270,25 @@ def _synth_tts(sarvam, text: str, language: str, model: str, speaker: str) -> by
 @app.get("/health")
 def health():
     return {"ok": True}
+
+
+@app.get("/api/config")
+def public_config():
+    """Public UI configuration (never exposes secret keys or hidden model IDs)."""
+    return {
+        "max_chars": MAX_GEN_CHARS,
+        "user_daily_limit": USER_DAILY_GEN_LIMIT,
+        "sample_rates": [8000, 16000, 22050, 24000, 32000, 44100, 48000],
+        "defaults": {
+            "pace": TTS_PACE,
+            "pitch": TTS_PITCH,
+            "loudness": TTS_LOUDNESS,
+            "temperature": TTS_TEMPERATURE,
+            "sample_rate": TTS_SAMPLE_RATE,
+            "enable_preprocessing": TTS_ENABLE_PREPROCESSING,
+        },
+        "challenger_count": len(CHALLENGER_MODELS),
+    }
 
 
 @app.get("/api/languages")
@@ -467,7 +516,9 @@ def generate_custom(req: GenerateRequest, request: Request):
     v = find_voice(req.language, req.voice)
     if not v:
         raise HTTPException(400, "Unknown voice for this language")
-    for m in MODELS:
+    challenger = random.choice(CHALLENGER_MODELS)
+    pair = [ANCHOR_MODEL, challenger]
+    for m in pair:
         if not v.get(m):
             raise HTTPException(503, f"Speaker not configured for {m} on voice {req.voice}")
 
@@ -503,10 +554,18 @@ def generate_custom(req: GenerateRequest, request: Request):
             "Global daily generation cap reached. Please try the pre-generated benchmark lab!",
         )
 
-    left, right = random.sample(MODELS, 2)
+    left, right = random.sample(pair, 2)
+    synth_opts = {
+        "pace": req.pace,
+        "pitch": req.pitch,
+        "loudness": req.loudness,
+        "temperature": req.temperature,
+        "sample_rate": req.sample_rate,
+        "enable_preprocessing": req.enable_preprocessing,
+    }
     try:
-        left_audio = _synth_tts(sarvam, text, req.language, left, v[left])
-        right_audio = _synth_tts(sarvam, text, req.language, right, v[right])
+        left_audio = _synth_tts(sarvam, text, req.language, left, v[left], **synth_opts)
+        right_audio = _synth_tts(sarvam, text, req.language, right, v[right], **synth_opts)
     except Exception as e:
         raise HTTPException(502, f"Voice synthesis failed: {e}") from e
 
@@ -556,6 +615,7 @@ def generate_custom(req: GenerateRequest, request: Request):
         "right_url": right_url,
         "download_unlocked": False,
         "remaining_today": max(0, USER_DAILY_GEN_LIMIT - len(user_jobs) - 1),
+        "user_daily_limit": USER_DAILY_GEN_LIMIT,
     }
 
 
