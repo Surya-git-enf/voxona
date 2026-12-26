@@ -21,9 +21,9 @@
 @theme inline {
   --color-background: var(--bg);
   --color-foreground: var(--ink);
-  --font-sans: var(--font-geist-sans), system-ui, sans-serif;
-  --font-mono: var(--font-geist-mono), ui-monospace, monospace;
-  --font-serif: var(--font-newsreader), Georgia, serif;
+  --font-sans: var(--font-ui-sans), system-ui, -apple-system, sans-serif;
+  --font-mono: var(--font-ui-mono), ui-monospace, monospace;
+  --font-serif: var(--font-ui-serif), Georgia, serif;
 }
 
 html {
@@ -34,7 +34,7 @@ html {
 body {
   background-color: var(--bg);
   color: var(--ink);
-  font-family: var(--font-geist-sans), system-ui, -apple-system, sans-serif;
+  font-family: var(--font-ui-sans), system-ui, -apple-system, sans-serif;
   -webkit-tap-highlight-color: transparent;
 }
 
