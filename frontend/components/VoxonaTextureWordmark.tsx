@@ -2,16 +2,24 @@
 
 import { useEffect, useState } from "react";
 
+// Alternating monochrome + color sound art textures (8 total)
 const TEXTURES = [
   "/textures/smoke.webp",
+  "/textures/spectrum.webp",
   "/textures/ripple.webp",
+  "/textures/horizon.webp",
   "/textures/dunes.webp",
+  "/textures/cosmos.webp",
   "/textures/galaxy.webp",
+  "/textures/lotus.webp",
 ];
 
+// 1.1x speed (~909ms per texture instead of 1000ms)
+const INTERVAL_MS = Math.round(1000 / 1.1);
+
 /**
- * Large outlined "VOXONA" editorial wordmark filled with monochrome textures
- * (smoke, ripple, dunes, galaxy) rotating every 1 second inside the letterforms.
+ * Large outlined "VOXONA" editorial wordmark filled with 8 rotating sound/art
+ * textures at 1.1x speed inside the letterforms.
  */
 export function VoxonaTextureWordmark() {
   const [idx, setIdx] = useState(0);
@@ -24,7 +32,7 @@ export function VoxonaTextureWordmark() {
 
     const timer = window.setInterval(() => {
       setIdx((prev) => (prev + 1) % TEXTURES.length);
-    }, 1000);
+    }, INTERVAL_MS);
     return () => window.clearInterval(timer);
   }, []);
 
@@ -51,7 +59,7 @@ export function VoxonaTextureWordmark() {
           </clipPath>
         </defs>
 
-        {/* All 4 textures pre-stacked inside the letters for zero-flicker 1s switching */}
+        {/* All 8 textures pre-stacked inside the letters for zero-flicker 1.1x switching */}
         <g clipPath="url(#voxona-wordmark-clip)">
           <rect x="0" y="0" width="920" height="190" fill="#181715" />
           {TEXTURES.map((src, i) => (
@@ -65,7 +73,7 @@ export function VoxonaTextureWordmark() {
               preserveAspectRatio="xMidYMid slice"
               style={{
                 opacity: i === idx ? 1 : 0,
-                transition: "opacity 220ms ease-in-out",
+                transition: "opacity 200ms ease-in-out",
               }}
             />
           ))}
