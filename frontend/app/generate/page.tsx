@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import {
   ArrowRight,
   Check,
+  Languages,
   Loader2,
   Mic,
   RotateCcw,
@@ -21,6 +22,7 @@ import {
   fetchVoices,
   generateCustomPair,
   requestScript,
+  requestTranslate,
   saveProfile,
 } from "@/lib/api";
 import { saveActivePair } from "@/lib/session";
@@ -78,7 +80,7 @@ export default function GeneratePage() {
 
   const [customText, setCustomText] = useState("");
   const [busy, setBusy] = useState(false);
-  const [scriptBusy, setScriptBusy] = useState<"generate" | "refine" | null>(null);
+  const [scriptBusy, setScriptBusy] = useState<"generate" | "refine" | "translate" | null>(null);
   const [scriptModelLabel, setScriptModelLabel] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [benchmarkDoneMsg, setBenchmarkDoneMsg] = useState<string | null>(null);
@@ -202,6 +204,33 @@ export default function GeneratePage() {
     } catch {
       setCustomText(refineScriptLocally(trimmed, MAX_CHARS));
       setScriptModelLabel("Refined with natural punctuation");
+    } finally {
+      setScriptBusy(null);
+    }
+  }
+
+  async function handleTranslate() {
+    const trimmed = customText.trim();
+    if (!trimmed) return;
+    setError(null);
+    setScriptBusy("translate");
+    try {
+      const gender =
+        currentVoice?.gender === "male"
+          ? "Male"
+          : currentVoice?.gender === "female"
+            ? "Female"
+            : undefined;
+      const res = await requestTranslate({
+        text: trimmed,
+        target_language: language,
+        source_language: "auto",
+        speaker_gender: gender,
+      });
+      setCustomText(res.text);
+      setScriptModelLabel(`Translated to ${currentLang?.name || language} by Mayura v1`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Translation failed. Please retry.");
     } finally {
       setScriptBusy(null);
     }
@@ -446,22 +475,38 @@ export default function GeneratePage() {
                 >
                   3. Prompt script
                 </label>
-                <div className="flex items-center gap-1.5">
+                <div className="flex flex-wrap items-center gap-1.5">
                   {hasCustomInput && (
-                    <button
-                      type="button"
-                      id="new-script-btn"
-                      disabled={scriptBusy !== null}
-                      onClick={handleGenerateSample}
-                      className="inline-flex items-center gap-1 rounded-full border border-[var(--border)] bg-[var(--bg)] px-2.5 py-1 text-xs font-medium text-[var(--ink-muted)] hover:border-[var(--border-strong)] disabled:opacity-50 transition-colors cursor-pointer"
-                    >
-                      {scriptBusy === "generate" ? (
-                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                      ) : (
-                        <Sparkles className="h-3.5 w-3.5" />
-                      )}
-                      New
-                    </button>
+                    <>
+                      <button
+                        type="button"
+                        id="translate-script-btn"
+                        disabled={scriptBusy !== null}
+                        onClick={handleTranslate}
+                        className="inline-flex items-center gap-1 rounded-full border border-[var(--border)] bg-[var(--bg)] px-2.5 py-1 text-xs font-medium text-[var(--ink-muted)] hover:border-[var(--border-strong)] disabled:opacity-50 transition-colors cursor-pointer"
+                      >
+                        {scriptBusy === "translate" ? (
+                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                        ) : (
+                          <Languages className="h-3.5 w-3.5" />
+                        )}
+                        Translate
+                      </button>
+                      <button
+                        type="button"
+                        id="new-script-btn"
+                        disabled={scriptBusy !== null}
+                        onClick={handleGenerateSample}
+                        className="inline-flex items-center gap-1 rounded-full border border-[var(--border)] bg-[var(--bg)] px-2.5 py-1 text-xs font-medium text-[var(--ink-muted)] hover:border-[var(--border-strong)] disabled:opacity-50 transition-colors cursor-pointer"
+                      >
+                        {scriptBusy === "generate" ? (
+                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                        ) : (
+                          <Sparkles className="h-3.5 w-3.5" />
+                        )}
+                        New
+                      </button>
+                    </>
                   )}
                   <button
                     type="button"

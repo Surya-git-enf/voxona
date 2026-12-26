@@ -142,3 +142,22 @@ export function requestScript(payload: {
     body: JSON.stringify(payload),
   });
 }
+
+export type TranslateResponse = {
+  text: string;
+  model: string;
+  source_language_code: string;
+  target_language_code: string;
+};
+
+export function requestTranslate(payload: {
+  text: string;
+  target_language: string;
+  source_language?: string;
+  speaker_gender?: "Male" | "Female";
+}): Promise<TranslateResponse> {
+  return request<TranslateResponse>("/api/translate", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
