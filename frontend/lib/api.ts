@@ -78,6 +78,9 @@ export type PublicConfig = {
     enable_preprocessing: boolean;
   };
   challenger_count: number;
+  pro_tags_enabled?: boolean;
+  pro_emotion_tags?: string[];
+  pro_sound_tags?: string[];
 };
 
 export function fetchPublicConfig(): Promise<PublicConfig> {

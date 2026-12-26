@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
   ArrowRight,
@@ -52,6 +52,7 @@ const DEFAULT_VOICE_SETTINGS = {
 
 export default function GeneratePage() {
   const router = useRouter();
+  const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const [testerId, setTesterId] = useState("");
   const [languages, setLanguages] = useState<LanguageInfo[]>(FALLBACK_LANGUAGES);
   const [language, setLanguage] = useState("hi");
@@ -77,6 +78,9 @@ export default function GeneratePage() {
     DEFAULT_VOICE_SETTINGS.enablePreprocessing
   );
   const [dailyLimit, setDailyLimit] = useState<number | null>(null);
+  const [proTagsEnabled, setProTagsEnabled] = useState(false);
+  const [proEmotionTags, setProEmotionTags] = useState<string[]>([]);
+  const [proSoundTags, setProSoundTags] = useState<string[]>([]);
 
   const [customText, setCustomText] = useState("");
   const [busy, setBusy] = useState(false);
@@ -106,6 +110,9 @@ export default function GeneratePage() {
         setTemperature(cfg.defaults.temperature);
         setSampleRate(cfg.defaults.sample_rate);
         setEnablePreprocessing(cfg.defaults.enable_preprocessing);
+        setProTagsEnabled(Boolean(cfg.pro_tags_enabled));
+        setProEmotionTags(Array.isArray(cfg.pro_emotion_tags) ? cfg.pro_emotion_tags : []);
+        setProSoundTags(Array.isArray(cfg.pro_sound_tags) ? cfg.pro_sound_tags : []);
       })
       .catch(() => {});
   }, []);
@@ -234,6 +241,27 @@ export default function GeneratePage() {
     } finally {
       setScriptBusy(null);
     }
+  }
+
+  function insertTag(tag: string) {
+    const el = textareaRef.current;
+    const start = el ? el.selectionStart : customText.length;
+    const end = el ? el.selectionEnd : customText.length;
+    const before = customText.slice(0, start);
+    const after = customText.slice(end);
+    const prefix = before.length > 0 && !before.endsWith(" ") && !before.endsWith("\n") ? " " : "";
+    const suffix = after.startsWith(" ") || after.startsWith("\n") ? "" : " ";
+    const insertion = `${prefix}${tag}${suffix}`;
+    const next = `${before}${insertion}${after}`;
+    if (next.length > MAX_CHARS) return;
+    setCustomText(next);
+    if (scriptModelLabel) setScriptModelLabel(null);
+    requestAnimationFrame(() => {
+      if (!el) return;
+      el.focus();
+      const pos = start + insertion.length;
+      el.setSelectionRange(pos, pos);
+    });
   }
 
   async function handleGenerateCustom(e: React.FormEvent) {
@@ -537,6 +565,7 @@ export default function GeneratePage() {
               </div>
 
               <textarea
+                ref={textareaRef}
                 id="custom-script"
                 rows={4}
                 maxLength={MAX_CHARS}
@@ -548,6 +577,36 @@ export default function GeneratePage() {
                 placeholder={`Write in native ${currentLang?.name || ""} script, or tap Try sample for a short Voxona line…`}
                 className="w-full resize-none rounded-xl border border-[var(--border)] bg-[var(--bg)] p-3.5 text-base text-[var(--ink)] placeholder:text-[var(--ink-soft)] leading-relaxed"
               />
+
+              {proTagsEnabled && (proEmotionTags.length > 0 || proSoundTags.length > 0) && (
+                <div className="space-y-1.5" aria-label="Expression tags">
+                  <div className="flex flex-wrap items-center gap-1">
+                    {proEmotionTags.map((tag) => (
+                      <button
+                        key={tag}
+                        type="button"
+                        onClick={() => insertTag(`<${tag}>`)}
+                        className="rounded-full border border-[var(--border)] bg-[var(--bg)] px-2 py-0.5 font-mono text-[10px] text-[var(--ink-muted)] hover:border-[var(--accent)] hover:text-[var(--accent)] transition-colors cursor-pointer"
+                      >
+                        &lt;{tag}&gt;
+                      </button>
+                    ))}
+                    {proSoundTags.map((tag) => (
+                      <button
+                        key={tag}
+                        type="button"
+                        onClick={() => insertTag(`[${tag}]`)}
+                        className="rounded-full border border-[var(--border)] bg-[var(--surface-muted)] px-2 py-0.5 font-mono text-[10px] text-[var(--ink)] hover:border-[var(--accent)] hover:text-[var(--accent)] transition-colors cursor-pointer"
+                      >
+                        [{tag}]
+                      </button>
+                    ))}
+                  </div>
+                  <p className="text-[10px] text-[var(--ink-soft)]">
+                    Expression tags direct expressive takes only · auto-stripped on other models.
+                  </p>
+                </div>
+              )}
 
               <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-[var(--ink-soft)]">
                 <span>
