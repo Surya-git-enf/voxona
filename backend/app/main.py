@@ -4,6 +4,7 @@ import io
 import json
 import os
 import random
+import re
 import secrets
 import threading
 import time
@@ -30,7 +31,7 @@ from .db import (
     get_sarvam_client,
 )
 
-app = FastAPI(title="Voxora API")
+app = FastAPI(title="Voxona API")
 
 origins = [
     o.strip().rstrip("/")
@@ -79,6 +80,18 @@ Tag = Literal[
     "glitch",
     "other",
 ]
+
+# Matches inline emotion tags (<happy>, <whisper>) and sound tags ([LAUGH], [SIGH])
+_TAG_PATTERN = re.compile(r"<[a-zA-Z_ -]{1,24}>|\[[a-zA-Z_ -]{1,24}\]")
+
+
+def prepare_text_for_model(text: str, model: str) -> str:
+    """Keep emotion/sound tags for bulbul:v4-pro; strip them for v4-flash/v3 so they aren't read aloud."""
+    if model == "bulbul:v4-pro":
+        return text.strip()
+    cleaned = _TAG_PATTERN.sub(" ", text)
+    return re.sub(r"\s{2,}", " ", cleaned).strip()
+
 
 # Simple in-memory per-IP rate limiter (sliding 60s window)
 _RATE_LOCK = threading.Lock()
@@ -184,12 +197,16 @@ def prompt_meta(c: dict) -> dict:
 
 
 def _synth_tts(sarvam, text: str, language: str, model: str, speaker: str) -> bytes:
-    r = sarvam.text_to_speech.convert(
-        text=text,
-        language_code=f"{language}-IN",
-        model=model,
-        speaker=speaker,
-    )
+    prepared = prepare_text_for_model(text, model)
+    kwargs = {
+        "text": prepared or text,
+        "language_code": f"{language}-IN",
+        "model": model,
+        "speaker": speaker,
+    }
+    if model == "bulbul:v4-pro":
+        kwargs["request_options"] = {"timeout_in_seconds": 90}
+    r = sarvam.text_to_speech.convert(**kwargs)
     return base64.b64decode(r.audios[0])
 
 
@@ -205,7 +222,17 @@ def languages():
 
 @app.get("/api/voices")
 def voices(language: LanguageCode):
-    return [{"id": v["id"], "name": v["name"]} for v in VOICES if v["language"] == language]
+    return [
+        {
+            "id": v["id"],
+            "name": v["name"],
+            "gender": v.get("gender", "female"),
+            "style": v.get("style", ""),
+            "emotion": v.get("emotion", ""),
+        }
+        for v in VOICES
+        if v["language"] == language
+    ]
 
 
 @app.post("/api/profile")
@@ -505,7 +532,7 @@ def download_clip(
     if resp.status_code != 200:
         raise HTTPException(502, "Failed to fetch audio file from storage")
 
-    filename = f"voxora-{side}.wav"
+    filename = f"voxona-{side}.wav"
     return Response(
         content=resp.content,
         media_type="audio/wav",

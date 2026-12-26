@@ -11,20 +11,25 @@ import time
 import uuid
 
 from app.db import MODELS, db, get_sarvam_client
+from app.main import prepare_text_for_model
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 
 
 def synth(client, prompt: dict, model: str, speaker: str) -> bytes:
+    prepared = prepare_text_for_model(prompt["text"], model)
+    kwargs = {
+        "text": prepared or prompt["text"],
+        "language_code": f"{prompt['language']}-IN",
+        "model": model,
+        "speaker": speaker,
+    }
+    if model == "bulbul:v4-pro":
+        kwargs["request_options"] = {"timeout_in_seconds": 90}
     last_err = None
     for attempt in range(4):
         try:
-            r = client.text_to_speech.convert(
-                text=prompt["text"],
-                language_code=f"{prompt['language']}-IN",
-                model=model,
-                speaker=speaker,
-            )
+            r = client.text_to_speech.convert(**kwargs)
             return base64.b64decode(r.audios[0])
         except Exception as e:
             last_err = e

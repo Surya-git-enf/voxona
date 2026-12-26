@@ -12,7 +12,8 @@ MODELS = [
     os.getenv("MODEL_B", "bulbul:v3"),
 ]
 
-MAX_GEN_CHARS = int(os.getenv("MAX_GEN_CHARS", "200"))
+# Matches bulbul:v4-pro max limit (500 chars including emotion/sound tags)
+MAX_GEN_CHARS = int(os.getenv("MAX_GEN_CHARS", "500"))
 USER_DAILY_GEN_LIMIT = int(os.getenv("USER_DAILY_GEN_LIMIT", "3"))
 GLOBAL_DAILY_GEN_LIMIT = int(os.getenv("GLOBAL_DAILY_GEN_LIMIT", "50"))
 CREDITS_PER_EVAL = int(os.getenv("CREDITS_PER_EVAL", "50"))

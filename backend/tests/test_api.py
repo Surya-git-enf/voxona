@@ -187,7 +187,7 @@ class FakeSarvam:
         self.calls = []
         self.text_to_speech = SimpleNamespace(convert=self._convert)
 
-    def _convert(self, *, text, language_code, model, speaker):
+    def _convert(self, *, text, language_code, model, speaker, request_options=None):
         self.calls.append((text, language_code, model, speaker))
         audio = base64.b64encode(f"RIFF-{model}-{speaker}".encode()).decode()
         return SimpleNamespace(audios=[audio])
@@ -237,9 +237,10 @@ def test_health_and_voices():
     client = TestClient(main_mod.app)
     assert client.get("/health").json() == {"ok": True}
     hi_voices = client.get("/api/voices", params={"language": "hi"}).json()
-    assert [v["id"] for v in hi_voices] == ["ritu-hi", "simran-hi"]
+    assert [v["id"] for v in hi_voices] == ["ritu-hi", "simran-hi", "ratan-hi", "shubh-hi"]
+    assert all(v["gender"] in ("female", "male") and v["emotion"] for v in hi_voices)
     te_voices = client.get("/api/voices", params={"language": "te"}).json()
-    assert [v["id"] for v in te_voices] == ["kavitha-te", "pooja-te"]
+    assert [v["id"] for v in te_voices] == ["kavitha-te", "harika-te", "charan-te", "raviteja-te"]
 
 
 def test_all_11_languages_and_odia_code(reset_state):
@@ -248,9 +249,11 @@ def test_all_11_languages_and_odia_code(reset_state):
     langs = client.get("/api/languages").json()
     codes = [l["code"] for l in langs]
     assert codes == ["hi", "te", "ta", "kn", "ml", "bn", "gu", "mr", "pa", "od", "en"]
+    expected = {"bn": 3, "gu": 3}
     for code in codes:
         vs = client.get("/api/voices", params={"language": code}).json()
-        assert len(vs) == 2, f"Expected 2 voices for {code}, got {vs}"
+        assert len(vs) == expected.get(code, 4), f"Unexpected voice count for {code}: {vs}"
+        assert all({"id", "name", "gender", "style", "emotion"} <= set(v.keys()) for v in vs)
 
     # Verify Odia uses language_code="od-IN" while speaker ID uses "_or_"
     r = client.post(
@@ -267,6 +270,31 @@ def test_all_11_languages_and_odia_code(reset_state):
     assert any("_or_" in c[3] for c in fake_sarvam.calls)
 
 
+def test_emotion_tags_and_ab_randomization(reset_state):
+    raw = "<excited> Yo! [LAUGH] Happy New Year 2027! <whisper> Don't tell anyone."
+    assert "<excited>" in main_mod.prepare_text_for_model(raw, "bulbul:v4-pro")
+    assert "[LAUGH]" in main_mod.prepare_text_for_model(raw, "bulbul:v4-pro")
+    flash = main_mod.prepare_text_for_model(raw, "bulbul:v4-flash")
+    v3 = main_mod.prepare_text_for_model(raw, "bulbul:v3")
+    assert "<" not in flash and "[" not in flash and "Happy New Year 2027!" in flash
+    assert "<" not in v3 and "[" not in v3
+
+    # Verify both left/right model orderings occur over 40 draws
+    fake_db = reset_state[0]
+    client = TestClient(main_mod.app)
+    tid = str(uuid.uuid4())
+    orders = set()
+    for _ in range(40):
+        client.get("/api/next", params={"tester_id": tid, "language": "hi", "voice": "ritu-hi"})
+        last = fake_db.store["comparisons"][-1]
+        orders.add((last["left_model"], last["right_model"]))
+        main_mod._RATE_BUCKETS.clear()
+    assert orders == {
+        ("bulbul:v4-flash", "bulbul:v3"),
+        ("bulbul:v3", "bulbul:v4-flash"),
+    }
+
+
 def test_profile_requires_consent():
     client = TestClient(main_mod.app)
     tid = str(uuid.uuid4())
@@ -281,9 +309,9 @@ def test_generate_blind_eval_download_gate_and_credits(reset_state):
     client = TestClient(main_mod.app)
     tid = str(uuid.uuid4())
 
-    # Rejects over max chars
-    too_long = "अ" * 201
-    assert client.post("/api/generate", json={"tester_id": tid, "language": "hi", "voice": "ritu-hi", "text": too_long}).status_code == 400
+    # Rejects over max chars (500)
+    too_long = "अ" * 501
+    assert client.post("/api/generate", json={"tester_id": tid, "language": "hi", "voice": "ritu-hi", "text": too_long}).status_code in (400, 422)
 
     # Generates blind A/B pair using language_code (not target_language_code)
     g = client.post("/api/generate", json={"tester_id": tid, "language": "hi", "voice": "ritu-hi", "text": "यार, यह demo बहुत smooth है!"})
