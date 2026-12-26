@@ -116,10 +116,34 @@ body {
   will-change: transform, opacity;
 }
 
+/* Voxona 14-pill V logo rising smoothly into formation */
+@keyframes voxonaPillRise {
+  0% {
+    opacity: 0;
+    transform: translateY(42px) scaleY(0.25);
+  }
+  65% {
+    opacity: 1;
+    transform: translateY(-3px) scaleY(1.03);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scaleY(1);
+  }
+}
+
+.voxona-pill-rise {
+  transform-box: fill-box;
+  transform-origin: center bottom;
+  animation: voxonaPillRise 720ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  will-change: transform, opacity;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .animate-fade-in,
   .hero-blur-zoom,
-  .hero-blur-zoom-delay {
+  .hero-blur-zoom-delay,
+  .voxona-pill-rise {
     animation: none;
     filter: none;
     transform: none;

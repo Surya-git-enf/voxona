@@ -15,6 +15,7 @@ import {
 import { fetchDashboard } from "@/lib/api";
 import { METRIC_META, type DashboardResponse } from "@/lib/types";
 import { AudioPlayerCard } from "./AudioPlayerCard";
+import { VoxonaLogo } from "./VoxonaLogo";
 
 type DashboardViewProps = {
   onGenerateFree: () => void;
@@ -227,36 +228,28 @@ export function DashboardView({ onGenerateFree }: DashboardViewProps) {
         </div>
       )}
 
-      {/* Voxona × Sarvam AI editorial logo lockup */}
+      {/* Voxona × Sarvam AI logo lockup */}
       <div className="space-y-4">
         <div
           id="voxona-sarvam-lockup"
-          className="inline-flex items-center gap-3 rounded-2xl border border-[var(--border)] bg-[var(--surface)] px-4 py-2.5"
+          aria-label="Voxona × Sarvam AI"
+          className="inline-flex items-center gap-4 rounded-2xl border border-[var(--border)] bg-[var(--surface)] px-5 py-3 shadow-xs"
         >
-          <div className="flex items-center gap-2">
-            <svg
-              width="20"
-              height="20"
-              viewBox="0 0 24 24"
-              fill="none"
-              aria-hidden="true"
-              className="text-[var(--accent)]"
-            >
-              <rect x="2" y="9" width="3" height="6" rx="1.5" fill="currentColor" />
-              <rect x="7.5" y="5" width="3" height="14" rx="1.5" fill="currentColor" />
-              <rect x="13" y="2.5" width="3" height="19" rx="1.5" fill="currentColor" />
-              <rect x="18.5" y="8" width="3" height="8" rx="1.5" fill="currentColor" />
-            </svg>
-            <span className="font-serif text-lg font-medium tracking-tight text-[var(--ink)]">
-              Voxona
-            </span>
-          </div>
-          <span className="text-sm text-[var(--ink-soft)] font-light" aria-hidden="true">
+          <VoxonaLogo size={32} className="text-[var(--ink)] shrink-0" />
+          <span
+            className="text-base text-[var(--ink-soft)] font-light select-none"
+            aria-hidden="true"
+          >
             ×
           </span>
-          <span className="font-sans text-sm font-semibold tracking-tight text-[var(--ink)]">
-            Sarvam AI
-          </span>
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img
+            src="/sarvam-logo.svg"
+            alt="Sarvam AI"
+            width={32}
+            height={32}
+            className="h-8 w-8 object-contain shrink-0"
+          />
         </div>
 
         <div className="space-y-1.5">

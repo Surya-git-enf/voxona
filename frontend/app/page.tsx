@@ -4,8 +4,10 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { ArrowRight } from "lucide-react";
 import { AppHeader } from "@/components/AppHeader";
+import { VoxonaLogo } from "@/components/VoxonaLogo";
+import { VoxonaTextureWordmark } from "@/components/VoxonaTextureWordmark";
 
-const SPLASH_KEY = "voxona_splash_seen";
+const SPLASH_KEY = "voxona_splash_seen_v2";
 
 export default function HomePage() {
   const [showSplash, setShowSplash] = useState(true);
@@ -30,8 +32,8 @@ export default function HomePage() {
       return;
     }
 
-    const exitTimer = window.setTimeout(() => setSplashExiting(true), 1200);
-    const hideTimer = window.setTimeout(() => setShowSplash(false), 1650);
+    const exitTimer = window.setTimeout(() => setSplashExiting(true), 1350);
+    const hideTimer = window.setTimeout(() => setShowSplash(false), 1800);
     return () => {
       window.clearTimeout(exitTimer);
       window.clearTimeout(hideTimer);
@@ -40,7 +42,7 @@ export default function HomePage() {
 
   return (
     <div className="min-h-screen flex flex-col">
-      {/* Centered blur-to-sharp loading intro that transitions smoothly into Home */}
+      {/* Centered pill-rise splash assembling the 14-pill Voxona V mark */}
       {showSplash && (
         <div
           aria-hidden="true"
@@ -49,11 +51,9 @@ export default function HomePage() {
             splashExiting ? "opacity-0 pointer-events-none" : "opacity-100",
           ].join(" ")}
         >
-          <h1 className="hero-blur-zoom font-serif text-6xl sm:text-8xl font-medium leading-[1.02] tracking-tight text-[var(--ink)]">
+          <VoxonaLogo size={96} animated className="text-[var(--ink)]" />
+          <p className="mt-5 font-sans text-xs font-medium uppercase tracking-[0.28em] text-[var(--ink-soft)] animate-fade-in">
             Voxona
-          </h1>
-          <p className="hero-blur-zoom-delay mt-2 font-sans text-lg sm:text-2xl font-normal text-[var(--ink-muted)] tracking-tight">
-            an AI voice lab
           </p>
         </div>
       )}
@@ -62,14 +62,15 @@ export default function HomePage() {
 
       <main className="flex-1">
         <section className="max-w-xl mx-auto px-4 py-12 sm:py-20 space-y-10">
-          <div className="space-y-2 text-center sm:text-left">
-            <h1 className="hero-blur-zoom font-serif text-6xl sm:text-7xl font-medium leading-[1.02] tracking-tight text-[var(--ink)]">
-              Voxona
-            </h1>
-            <p className="hero-blur-zoom-delay font-sans text-lg sm:text-xl font-normal text-[var(--ink-muted)] tracking-tight">
+          <div className="space-y-3 text-center sm:text-left">
+            <h1 className="sr-only">Voxona</h1>
+            <div className="max-w-[560px] mx-auto sm:mx-0">
+              <VoxonaTextureWordmark />
+            </div>
+            <p className="font-sans text-lg sm:text-xl font-normal text-[var(--ink-muted)] tracking-tight">
               an AI voice lab
             </p>
-            <p className="pt-4 text-sm sm:text-base text-[var(--ink-muted)] leading-relaxed animate-fade-in">
+            <p className="pt-2 text-sm sm:text-base text-[var(--ink-muted)] leading-relaxed animate-fade-in">
               Generate two Indian-language voices in random order across{" "}
               <strong className="font-medium text-[var(--ink)]">11 languages</strong>. Rate 5 quick
               qualities, wipe the snow to reveal the models, and download the take you love.

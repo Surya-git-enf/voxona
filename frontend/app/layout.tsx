@@ -11,7 +11,7 @@ const inter = Inter({
 const sourceSerif = Source_Serif_4({
   variable: "--font-ui-serif",
   subsets: ["latin"],
-  weight: ["400", "500", "600"],
+  weight: ["400", "500", "600", "700"],
 });
 
 const jetbrainsMono = JetBrains_Mono({

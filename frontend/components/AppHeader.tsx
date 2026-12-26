@@ -6,6 +6,7 @@ import { useEffect, useState } from "react";
 import { BarChart3, Coins, Sparkles } from "lucide-react";
 import { fetchWallet } from "@/lib/api";
 import { getHasCompletedEval, getOrCreateTesterId } from "@/lib/tester";
+import { VoxonaLogo } from "./VoxonaLogo";
 
 type AppHeaderProps = {
   walletOverride?: number | null;
@@ -37,9 +38,10 @@ export function AppHeader({ walletOverride, unlockedOverride }: AppHeaderProps) 
       <div className="max-w-4xl mx-auto px-4 h-14 flex items-center justify-between gap-3">
         <Link
           href="/"
-          className="font-serif text-xl font-medium tracking-tight text-[var(--ink)] hover:opacity-80 transition-opacity"
+          className="inline-flex items-center gap-2 font-serif text-xl font-medium tracking-tight text-[var(--ink)] hover:opacity-80 transition-opacity"
         >
-          Voxona
+          <VoxonaLogo size={20} className="text-[var(--ink)] shrink-0" />
+          <span>Voxona</span>
         </Link>
 
         <nav className="flex items-center gap-2">
