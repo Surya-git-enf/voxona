@@ -120,7 +120,7 @@ npm run build
 | `ALLOWED_ORIGINS` | Yes | Comma-separated origins, no trailing slash |
 | `ADMIN_KEY` | For `/api/export` | Secret matched via `X-Admin-Key` |
 | `MODEL_A` | No | `bulbul:v4-flash` (anchor model) |
-| `MODEL_B` | No | `bulbul:v3` (default challenger) |
+| `MODEL_B` | No | `bulbul:v4-pro` (default challenger alongside `bulbul:v3`) |
 | `CHALLENGER_MODELS` | No | Optional comma-separated challenger pool (e.g. `bulbul:v3,bulbul:v4-pro`) |
 | `ELEVENLABS_API_KEY` | No | Optional; enables `eleven_v3` & `eleven_flash_v2_5` as random challengers |
 | `ELEVENLABS_MODELS` | No | `eleven_v3,eleven_flash_v2_5` |
@@ -146,10 +146,13 @@ npm run build
 
 ## Switching to `bulbul:v4-pro` (Beta Testers Access)
 
-Once Sarvam enables `bulbul:v4-pro` on your email:
-1. Set `CHALLENGER_MODELS=bulbul:v3,bulbul:v4-pro` (or `MODEL_A=bulbul:v4-pro` and `MODEL_B=bulbul:v4-flash`).
-2. `backend/voices.json` already contains SDK-verified `bulbul:v4-pro` mappings, inline tag handling (`<emotion>` / `[SOUND]`), and a 90 s timeout.
-3. If beta terms restrict public downloads of `v4-pro`, set `ALLOW_DOWNLOAD_MODELS=bulbul:v4-flash,bulbul:v3`.
+`bulbul:v4-pro` is now wired in directly against the official preview docs:
+1. **SDK pinned:** `sarvamai==0.1.54a1` in `backend/requirements.txt` with `timeout=90` (Pro can take `>60s`).
+2. **Default challenger pool:** `bulbul:v4-flash` vs `bulbul:v4-pro` and `bulbul:v3` (override via `CHALLENGER_MODELS` or `MODEL_B`).
+3. **Strict 12 official tags:** only English `<happy>`, `<sad>`, `<angry>`, `<fear>`, `<confused>`, `<lust>`, `<whisper>`, `<shout>` (optional closing `</sad>`) and `[LAUGH]`, `[CRY]`, `[SIGH]`, `[COUGH]` (never closed) are passed to Pro; all other tags are stripped so they are never read aloud. Non-Pro models strip all tags automatically.
+4. **Pro-safe voices + fallback:** `backend/voices.json` maps all 126 speaker slots to SDK-verified IDs (and retries once with `aparna_en_companion` / `shubh_en_narration_gentle` if Pro rejects a Flash-only speaker with `400`).
+5. **Diagnostics:** logs `request_id` and `warnings` returned by Pro, and surfaces `422` cleanly if Pro is not yet enabled on the API key.
+6. If beta terms restrict public downloads of `v4-pro`, set `ALLOW_DOWNLOAD_MODELS=bulbul:v4-flash,bulbul:v3`.
 
 ## Privacy, Integrity & Licensing
 

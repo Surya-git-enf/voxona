@@ -104,16 +104,54 @@ Tag = Literal[
     "other",
 ]
 
-# Matches inline emotion tags (<happy>, <whisper>) and sound tags ([LAUGH], [SIGH])
-_TAG_PATTERN = re.compile(r"<[a-zA-Z_ -]{1,24}>|\[[a-zA-Z_ -]{1,24}\]")
+import logging
+
+logger = logging.getLogger("voxona")
+
+# Exact 12 official Bulbul v4 Pro tags (English only, regardless of script language)
+PRO_EMOTION_TAGS = ["happy", "sad", "angry", "fear", "confused", "lust", "whisper", "shout"]
+PRO_SOUND_TAGS = ["LAUGH", "CRY", "SIGH", "COUGH"]
+_PRO_EMOTION_SET = set(PRO_EMOTION_TAGS)
+_PRO_SOUND_SET = set(PRO_SOUND_TAGS)
+
+# Matches inline emotion tags (<happy>, </sad>) and sound tags ([LAUGH], [/LAUGH])
+_TAG_PATTERN = re.compile(r"</?[a-zA-Z_ -]{1,24}>|\[/?[a-zA-Z_ -]{1,24}\]")
+
+
+def _filter_pro_tag(match: re.Match) -> str:
+    raw = match.group(0)
+    if raw.startswith("<") and raw.endswith(">"):
+        inner = raw[1:-1].strip()
+        is_close = inner.startswith("/")
+        name = (inner[1:] if is_close else inner).strip().lower()
+        if name in _PRO_EMOTION_SET:
+            return f"</{name}>" if is_close else f"<{name}>"
+        return " "
+    if raw.startswith("[") and raw.endswith("]"):
+        inner = raw[1:-1].strip()
+        if inner.startswith("/"):
+            return " "  # Sound tags are never closed on Bulbul v4 Pro
+        name = inner.upper()
+        if name in _PRO_SOUND_SET:
+            return f"[{name}]"
+        return " "
+    return " "
 
 
 def prepare_text_for_model(text: str, model: str) -> str:
-    """Keep emotion/sound tags for bulbul:v4-pro and eleven_v3/v4; strip them for other models."""
-    if model in ("bulbul:v4-pro", "eleven_v3", "eleven_v4"):
+    """Keep only valid emotion/sound tags for bulbul:v4-pro (and eleven_v3/v4); strip all tags elsewhere."""
+    if model == "bulbul:v4-pro":
+        cleaned = _TAG_PATTERN.sub(_filter_pro_tag, text)
+        return re.sub(r"\s{2,}", " ", cleaned).strip()
+    if model in ("eleven_v3", "eleven_v4"):
         return text.strip()
     cleaned = _TAG_PATTERN.sub(" ", text)
     return re.sub(r"\s{2,}", " ", cleaned).strip()
+
+
+def has_spoken_words(text: str) -> bool:
+    """Prevent sending tag-only text (returns 400 on Bulbul v4 Pro)."""
+    return bool(_TAG_PATTERN.sub(" ", text).strip())
 
 
 # Simple in-memory per-IP rate limiter (sliding 60s window)
@@ -250,6 +288,7 @@ def _synth_tts(
     model: str,
     speaker: str,
     *,
+    gender: str = "female",
     pace: float | None = None,
     pitch: float | None = None,
     loudness: float | None = None,
@@ -258,8 +297,11 @@ def _synth_tts(
     enable_preprocessing: bool | None = None,
 ) -> bytes:
     prepared = prepare_text_for_model(text, model)
+    if not has_spoken_words(prepared):
+        raise ValueError("Add spoken words along with any emotion or sound tags.")
+
     kwargs = {
-        "text": prepared or text,
+        "text": prepared,
         "language_code": f"{language}-IN",
         "model": model,
         "speaker": speaker,
@@ -275,7 +317,39 @@ def _synth_tts(
             enable_preprocessing if enable_preprocessing is not None else TTS_ENABLE_PREPROCESSING
         )
         kwargs["temperature"] = temperature if temperature is not None else TTS_TEMPERATURE
-    r = sarvam.text_to_speech.convert(**kwargs)
+
+    try:
+        r = sarvam.text_to_speech.convert(**kwargs)
+    except Exception as err:
+        err_s = str(err)
+        status_code = getattr(err, "status_code", None)
+        # Official v4-pro docs: 422 means Pro isn't enabled on this API key yet
+        if model == "bulbul:v4-pro" and (status_code == 422 or "422" in err_s or "status_code=422" in err_s):
+            raise RuntimeError(
+                "Bulbul v4 Pro returned 422 (not enabled on this Sarvam API key yet)."
+            ) from err
+        # Official v4-pro docs: 39 Dec-2026 Flash-only voices return 400 on Pro -> retry once with guaranteed Pro voice
+        fallback_spk = "shubh_en_narration_gentle" if (gender or "").lower() == "male" else "aparna_en_companion"
+        is_400 = status_code == 400 or "400" in err_s
+        if (
+            model == "bulbul:v4-pro"
+            and is_400
+            and ("speaker" in err_s.lower() or "voice" in err_s.lower())
+            and speaker != fallback_spk
+        ):
+            logger.warning("bulbul:v4-pro rejected speaker %s for %s; retrying with %s", speaker, language, fallback_spk)
+            kwargs["speaker"] = fallback_spk
+            r = sarvam.text_to_speech.convert(**kwargs)
+        else:
+            raise
+
+    req_id = getattr(r, "request_id", None)
+    warnings = getattr(r, "warnings", None)
+    if warnings:
+        logger.warning("TTS warnings model=%s request_id=%s warnings=%s", model, req_id, warnings)
+    elif model == "bulbul:v4-pro" and req_id:
+        logger.info("bulbul:v4-pro ok request_id=%s speaker=%s lang=%s", req_id, kwargs["speaker"], language)
+
     return base64.b64decode(r.audios[0])
 
 
@@ -393,6 +467,9 @@ def public_config():
             "enable_preprocessing": TTS_ENABLE_PREPROCESSING,
         },
         "challenger_count": len(CHALLENGER_MODELS),
+        "pro_tags_enabled": USES_PRO_TAGS,
+        "pro_emotion_tags": PRO_EMOTION_TAGS if USES_PRO_TAGS else [],
+        "pro_sound_tags": PRO_SOUND_TAGS if USES_PRO_TAGS else [],
     }
 
 
@@ -424,6 +501,8 @@ def _clean_script_output(raw: str, allow_tags: bool, max_chars: int = 420) -> st
         text = text[1:-1].strip()
     if not allow_tags:
         text = _TAG_PATTERN.sub(" ", text)
+    else:
+        text = prepare_text_for_model(text, "bulbul:v4-pro")
     # Remove choppy ellipses / excessive punctuation that make Bulbul sound robotic
     text = text.replace("...", ",").replace("…", ",")
     text = re.sub(r"[!?]{2,}", "!", text)
@@ -455,7 +534,11 @@ def write_or_refine_script(req: ScriptRequest, request: Request):
         raise HTTPException(400, "Enter some text first to refine it.")
 
     tag_rule = (
-        "You may include at most 1–2 subtle Bulbul v4 Pro tags like <happy> or <warm> if natural."
+        "You may include at most 1 emotion tag placed before a sentence and 1 sound tag at a pause, "
+        "using ONLY the 12 official English Bulbul v4 Pro tags — emotion tags: "
+        "<happy>, <sad>, <angry>, <fear>, <confused>, <lust>, <whisper>, <shout> (optional close e.g. </sad>); "
+        "sound tags (never closed): [LAUGH], [CRY], [SIGH], [COUGH]. "
+        "Never invent other tags like <warm>, <excited>, or [YAWN], because they are read aloud."
         if USES_PRO_TAGS
         else (
             "Do NOT include ANY bracket tags, angle tags, emojis, ALL-CAPS words, '...', '—', or '?!'. "
@@ -659,6 +742,8 @@ def generate_custom(req: GenerateRequest, request: Request):
         raise HTTPException(400, "Enter at least 3 characters")
     if len(text) > MAX_GEN_CHARS:
         raise HTTPException(400, f"Text must be {MAX_GEN_CHARS} characters or fewer")
+    if not has_spoken_words(text):
+        raise HTTPException(400, "Add spoken words along with any emotion or sound tags.")
 
     v = find_voice(req.language, req.voice)
     if not v:
@@ -731,12 +816,16 @@ def generate_custom(req: GenerateRequest, request: Request):
                 temperature=req.temperature,
             )
             return data, "mp3", "audio/mpeg"
-        data = _synth_tts(sarvam, text, req.language, model_id, v[model_id], **synth_opts)
+        data = _synth_tts(
+            sarvam, text, req.language, model_id, v[model_id], gender=gender, **synth_opts
+        )
         return data, "wav", "audio/wav"
 
     try:
         left_audio, left_ext, left_ct = _run_model(left)
         right_audio, right_ext, right_ct = _run_model(right)
+    except ValueError as e:
+        raise HTTPException(400, str(e)) from e
     except Exception as e:
         raise HTTPException(502, f"Voice synthesis failed: {e}") from e
 

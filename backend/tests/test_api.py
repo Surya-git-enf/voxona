@@ -321,9 +321,15 @@ def test_all_11_languages_and_odia_code(reset_state):
 
 
 def test_emotion_tags_and_ab_randomization(reset_state):
-    raw = "<excited> Yo! [LAUGH] Happy New Year 2027! <whisper> Don't tell anyone."
-    assert "<excited>" in main_mod.prepare_text_for_model(raw, "bulbul:v4-pro")
-    assert "[LAUGH]" in main_mod.prepare_text_for_model(raw, "bulbul:v4-pro")
+    raw = "<happy> Yo! [LAUGH] <excited> Happy New Year 2027! [YAWN] </sad> <whisper> Don't tell anyone. [/LAUGH]"
+    pro = main_mod.prepare_text_for_model(raw, "bulbul:v4-pro")
+    assert "<happy>" in pro
+    assert "[LAUGH]" in pro
+    assert "</sad>" in pro
+    assert "<whisper>" in pro
+    assert "<excited>" not in pro
+    assert "[YAWN]" not in pro
+    assert "[/LAUGH]" not in pro
     flash = main_mod.prepare_text_for_model(raw, "bulbul:v4-flash")
     v3 = main_mod.prepare_text_for_model(raw, "bulbul:v3")
     assert "<" not in flash and "[" not in flash and "Happy New Year 2027!" in flash
@@ -546,13 +552,14 @@ def test_script_writer_and_refiner(reset_state, monkeypatch):
     assert r.json()["text"] == "We are testing Voxona tonight, and comparing both voices side by side."
     assert fake_sarvam.chat_calls[-1][0] == "sarvam-105b-conversations"
 
-    # Pro mode keeps tags
+    # Pro mode keeps only the 12 official tags and strips invented ones
     monkeypatch.setattr(main_mod, "USES_PRO_TAGS", True)
-    fake_sarvam.chat_reply = "<happy> Try Voxona today. [LAUGH]"
+    fake_sarvam.chat_reply = "<happy> <excited> Try Voxona today. [LAUGH] [YAWN] [/LAUGH]"
     p = client.post("/api/script", json={"language": "en", "mode": "generate"})
     assert p.status_code == 200
     assert p.json()["tags_used"] is True
     assert "<happy>" in p.json()["text"] and "[LAUGH]" in p.json()["text"]
+    assert "<excited>" not in p.json()["text"] and "[YAWN]" not in p.json()["text"] and "[/LAUGH]" not in p.json()["text"]
 
     # Generate falls back gracefully to curated short Voxona prompt on LLM error
     monkeypatch.setattr(main_mod, "USES_PRO_TAGS", False)
@@ -729,3 +736,91 @@ def test_translate_mayura(reset_state):
 
     # Empty text rejected
     assert client.post("/api/translate", json={"text": "   ", "target_language": "te"}).status_code == 400
+
+
+def test_bulbul_v4_pro_guards_and_fallback(reset_state, monkeypatch):
+    fake_db, fake_sarvam = reset_state
+    client = TestClient(main_mod.app)
+
+    # 1. Public config exposes exact 12 official tags without leaking model IDs
+    monkeypatch.setattr(main_mod, "USES_PRO_TAGS", True)
+    cfg = client.get("/api/config").json()
+    assert cfg["pro_tags_enabled"] is True
+    assert len(cfg["pro_emotion_tags"]) == 8
+    assert len(cfg["pro_sound_tags"]) == 4
+    assert "bulbul" not in str(cfg)
+
+    # 2. Tag-only text rejected with 400 before consuming daily quota or calling TTS
+    tid = str(uuid.uuid4())
+    tag_only = client.post(
+        "/api/generate",
+        json={"tester_id": tid, "language": "en", "voice": "ritu-en", "text": "<happy> [LAUGH]"},
+    )
+    assert tag_only.status_code == 400
+    assert len(fake_sarvam.calls) == 0
+    assert len(fake_db.store["custom_jobs"]) == 0
+
+    # 3. Pro 400 speaker-rejection retries once with aparna_en_companion / shubh_en_narration_gentle
+    seen_speakers = []
+
+    class ProFallbackSarvam:
+        def __init__(self):
+            self.calls = []
+            self.text_to_speech = SimpleNamespace(convert=self._convert)
+
+        def _convert(self, **kwargs):
+            seen_speakers.append((kwargs["model"], kwargs["speaker"]))
+            self.calls.append(kwargs)
+            if kwargs["model"] == "bulbul:v4-pro" and kwargs["speaker"] != "aparna_en_companion":
+                err = RuntimeError("400 Invalid speaker for bulbul:v4-pro")
+                err.status_code = 400
+                raise err
+            audio = base64.b64encode(b"RIFF-pro-ok").decode()
+            return SimpleNamespace(
+                audios=[audio],
+                request_id="req_test_123",
+                warnings=["Tag normalized"],
+            )
+
+    pro_client = ProFallbackSarvam()
+    monkeypatch.setattr(main_mod, "get_sarvam_client", lambda: pro_client)
+    monkeypatch.setattr(main_mod, "CHALLENGER_MODELS", ["bulbul:v4-pro"])
+    out = client.post(
+        "/api/generate",
+        json={
+            "tester_id": tid,
+            "language": "te",
+            "voice": "kavitha-te",
+            "text": "<happy> You came back! [LAUGH]",
+        },
+    )
+    assert out.status_code == 200
+    pro_calls = [c for c in pro_client.calls if c["model"] == "bulbul:v4-pro"]
+    assert len(pro_calls) == 2
+    assert pro_calls[-1]["speaker"] == "aparna_en_companion"
+    assert pro_calls[-1]["request_options"] == {"timeout_in_seconds": 90}
+    assert "enable_preprocessing" not in pro_calls[-1]
+    assert "temperature" not in pro_calls[-1]
+    assert "<happy>" in pro_calls[-1]["text"] and "[LAUGH]" in pro_calls[-1]["text"]
+
+    # 4. Pro 422 surfaces clear access error
+    class Pro422Sarvam:
+        def __init__(self):
+            self.text_to_speech = SimpleNamespace(convert=self._convert)
+
+        def _convert(self, **kwargs):
+            if kwargs["model"] == "bulbul:v4-pro":
+                err = RuntimeError("Not enabled")
+                err.status_code = 422
+                raise err
+            return SimpleNamespace(audios=[base64.b64encode(b"RIFF-flash-ok").decode()])
+
+    monkeypatch.setattr(main_mod, "get_sarvam_client", lambda: Pro422Sarvam())
+    r422 = client.post(
+        "/api/generate",
+        json={"tester_id": str(uuid.uuid4()), "language": "hi", "voice": "ritu-hi", "text": "नमस्ते Voxona"},
+    )
+    assert r422.status_code == 502
+    assert "422" in r422.json()["detail"]
+    assert "not enabled" in r422.json()["detail"].lower()
+

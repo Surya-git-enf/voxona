@@ -43,6 +43,8 @@ def synth(client, prompt: dict, model: str, speaker: str) -> bytes:
     for attempt in range(4):
         try:
             r = client.text_to_speech.convert(**kwargs)
+            if getattr(r, "warnings", None):
+                print(f"  WARN {prompt['id']} {model} req={getattr(r, 'request_id', '')}: {r.warnings}")
             return base64.b64decode(r.audios[0])
         except Exception as e:
             last_err = e

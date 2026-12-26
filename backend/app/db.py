@@ -8,7 +8,7 @@ SUPABASE_URL = os.environ["SUPABASE_URL"].rstrip("/")
 db = create_client(SUPABASE_URL, os.environ["SUPABASE_SERVICE_KEY"])
 
 ANCHOR_MODEL = os.getenv("MODEL_A", "bulbul:v4-flash").strip()
-_default_model_b = os.getenv("MODEL_B", "bulbul:v3").strip()
+_default_model_b = os.getenv("MODEL_B", "bulbul:v4-pro").strip()
 
 ELEVENLABS_API_KEY = os.getenv("ELEVENLABS_API_KEY", "").strip()
 _raw_el_models = os.getenv("ELEVENLABS_MODELS", "eleven_v3,eleven_flash_v2_5")
@@ -22,7 +22,10 @@ if _raw_challengers:
         m.strip() for m in _raw_challengers.split(",") if m.strip() and m.strip() != ANCHOR_MODEL
     ]
 else:
-    CHALLENGER_MODELS = [_default_model_b] if _default_model_b != ANCHOR_MODEL else []
+    CHALLENGER_MODELS = []
+    for _cm in (_default_model_b, "bulbul:v3"):
+        if _cm and _cm != ANCHOR_MODEL and _cm not in CHALLENGER_MODELS:
+            CHALLENGER_MODELS.append(_cm)
     if ELEVENLABS_API_KEY:
         for _em in ELEVENLABS_MODELS:
             if _em != ANCHOR_MODEL and _em not in CHALLENGER_MODELS:
@@ -72,4 +75,5 @@ def get_sarvam_client():
         return None
     from sarvamai import SarvamAI
 
-    return SarvamAI(api_subscription_key=api_key)
+    # Bulbul v4 Pro can take >60s; official docs recommend timeout=90
+    return SarvamAI(api_subscription_key=api_key, timeout=90)
