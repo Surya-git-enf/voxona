@@ -189,8 +189,17 @@ class FakeSarvam:
         self.chat_calls = []
         self.chat_reply = "Wait... are we seriously skipping gym again?! Haha, fine — 2027 starts tomorrow!"
         self.chat_fail = False
+        self.translate_calls = []
         self.text_to_speech = SimpleNamespace(convert=self._convert)
         self.chat = SimpleNamespace(completions_v2=self._chat_v2)
+        self.text = SimpleNamespace(translate=self._translate)
+
+    def _translate(self, **kwargs):
+        self.translate_calls.append(kwargs)
+        return SimpleNamespace(
+            translated_text="Voxona पर दो आवाज़ें साथ सुनिए और बेहतर आवाज़ चुनिए।",
+            source_language_code="en-IN",
+        )
 
     def _convert(
         self,
@@ -684,3 +693,38 @@ def test_elevenlabs_routing_and_dashboard_pairs(reset_state, monkeypatch):
     assert dash["active_pair"] == {"anchor": "bulbul:v4-flash", "challenger": "eleven_v3"}
     assert dash["count"] == 1
     assert any(p["challenger"] == "eleven_v3" and p["count"] == 1 for p in dash["pairs"])
+
+
+def test_translate_mayura(reset_state):
+    _, fake_sarvam = reset_state
+    client = TestClient(main_mod.app)
+
+    r = client.post(
+        "/api/translate",
+        json={
+            "text": "Listen to two voices on Voxona and pick the better one.",
+            "target_language": "hi",
+            "source_language": "auto",
+            "speaker_gender": "Female",
+        },
+    )
+    assert r.status_code == 200
+    body = r.json()
+    assert body["model"] == "mayura:v1"
+    assert body["target_language_code"] == "hi-IN"
+    assert "Voxona" in body["text"]
+    call = fake_sarvam.translate_calls[-1]
+    assert call["mode"] == "modern-colloquial"
+    assert call["output_script"] == "spoken-form-in-native"
+    assert call["speaker_gender"] == "Female"
+
+    # English target omits spoken-form-in-native
+    r_en = client.post(
+        "/api/translate",
+        json={"text": "नमस्ते", "target_language": "en"},
+    )
+    assert r_en.status_code == 200
+    assert "output_script" not in fake_sarvam.translate_calls[-1]
+
+    # Empty text rejected
+    assert client.post("/api/translate", json={"text": "   ", "target_language": "te"}).status_code == 400

@@ -31,6 +31,7 @@ from .db import (
     MODELS,
     SCRIPT_MODEL,
     SUPABASE_URL,
+    TRANSLATE_MODEL,
     TTS_ENABLE_PREPROCESSING,
     TTS_LOUDNESS,
     TTS_PACE,
@@ -181,6 +182,13 @@ class ScriptRequest(BaseModel):
     mode: Literal["generate", "refine"]
     text: str = Field("", max_length=500)
     vibe: Literal["seasonal", "genz", "ad", "story", "funny"] = "seasonal"
+
+
+class TranslateRequest(BaseModel):
+    text: str = Field(min_length=1, max_length=500)
+    target_language: LanguageCode
+    source_language: Literal["auto", "hi", "te", "ta", "kn", "ml", "bn", "gu", "mr", "pa", "od", "en"] = "auto"
+    speaker_gender: Literal["Male", "Female"] | None = None
 
 
 class ProfileRequest(BaseModel):
@@ -511,6 +519,48 @@ def write_or_refine_script(req: ScriptRequest, request: Request):
             )
             return {"text": fallback, "model": "curated-fallback", "mode": req.mode, "tags_used": USES_PRO_TAGS}
         raise HTTPException(502, f"Could not refine script right now: {e}") from e
+
+
+@app.post("/api/translate")
+def translate_text(req: TranslateRequest, request: Request):
+    check_rate_limit(f"translate:{client_ip(request)}", 20)
+    raw = req.text.strip()
+    if not raw:
+        raise HTTPException(400, "Enter some text first to translate.")
+
+    sarvam = get_sarvam_client()
+    if sarvam is None:
+        raise HTTPException(503, "Translator is not configured on this server.")
+
+    src = "auto" if req.source_language == "auto" else f"{req.source_language}-IN"
+    dst = f"{req.target_language}-IN"
+
+    kwargs: dict = {
+        "input": raw,
+        "source_language_code": src,
+        "target_language_code": dst,
+        "model": TRANSLATE_MODEL,
+        "mode": "modern-colloquial",
+        "request_options": {"timeout_in_seconds": 25},
+    }
+    if req.speaker_gender in ("Male", "Female"):
+        kwargs["speaker_gender"] = req.speaker_gender
+    if req.target_language != "en":
+        kwargs["output_script"] = "spoken-form-in-native"
+
+    try:
+        resp = sarvam.text.translate(**kwargs)
+        translated = (resp.translated_text or "").strip()
+        if not translated:
+            raise ValueError("Empty translation returned")
+        return {
+            "text": translated[:MAX_GEN_CHARS],
+            "model": TRANSLATE_MODEL,
+            "source_language_code": getattr(resp, "source_language_code", src),
+            "target_language_code": dst,
+        }
+    except Exception as e:
+        raise HTTPException(502, f"Could not translate text right now: {e}") from e
 
 
 @app.post("/api/profile")
