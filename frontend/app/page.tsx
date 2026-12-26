@@ -74,6 +74,8 @@ export default function HomePage() {
   const [experienceLevel, setExperienceLevel] = useState("");
   const [consent, setConsent] = useState(false);
   const [loadingVoices, setLoadingVoices] = useState(false);
+  const [voiceError, setVoiceError] = useState<string | null>(null);
+  const [voiceReload, setVoiceReload] = useState(0);
 
   // Choose state
   const [customText, setCustomText] = useState("");
@@ -132,6 +134,7 @@ export default function HomePage() {
   useEffect(() => {
     let cancelled = false;
     setLoadingVoices(true);
+    setVoiceError(null);
     setVoice("");
     fetchVoices(language)
       .then((list) => {
@@ -139,8 +142,15 @@ export default function HomePage() {
         setVoices(list);
         if (list.length > 0) setVoice(list[0].id);
       })
-      .catch(() => {
-        if (!cancelled) setVoices([]);
+      .catch((err) => {
+        if (!cancelled) {
+          setVoices([]);
+          setVoiceError(
+            err instanceof Error
+              ? err.message
+              : "Could not reach API. Check ALLOWED_ORIGINS on Render."
+          );
+        }
       })
       .finally(() => {
         if (!cancelled) setLoadingVoices(false);
@@ -148,7 +158,7 @@ export default function HomePage() {
     return () => {
       cancelled = true;
     };
-  }, [language]);
+  }, [language, voiceReload]);
 
   const currentLang = useMemo(
     () => languages.find((l) => l.code === language) || languages[0],
@@ -494,9 +504,21 @@ export default function HomePage() {
                   <Loader2 className="h-4 w-4 animate-spin" /> Loading voices…
                 </div>
               ) : voices.length === 0 ? (
-                <p className="text-sm text-[var(--ink-muted)]">
-                  Could not load voices. Check connection and try switching language.
-                </p>
+                <div className="rounded-xl border border-[var(--border)] bg-[var(--surface-muted)] p-3.5 space-y-2">
+                  <p className="text-xs text-[var(--ink-muted)]">
+                    Could not load voices from API
+                    {voiceError ? ` (${voiceError})` : ""}. If you just deployed on Vercel, add
+                    your Vercel URL to <span className="font-mono">ALLOWED_ORIGINS</span> on Render
+                    and redeploy.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => setVoiceReload((n) => n + 1)}
+                    className="text-xs font-semibold text-[var(--accent)] hover:underline cursor-pointer"
+                  >
+                    Retry loading voices
+                  </button>
+                </div>
               ) : (
                 <div className="grid grid-cols-2 gap-2">
                   {voices.map((v) => {
