@@ -26,6 +26,7 @@ import { fetchBugReport, fetchDashboard } from "@/lib/api";
 import { METRIC_META, type DashboardResponse } from "@/lib/types";
 import { AudioPlayerCard } from "./AudioPlayerCard";
 import { VoxonaLogo } from "./VoxonaLogo";
+import { VoxonaTextureWordmark } from "./VoxonaTextureWordmark";
 
 type DashboardViewProps = {
   onGenerateFree: () => void;
@@ -242,18 +243,7 @@ export function DashboardView({ onGenerateFree }: DashboardViewProps) {
 
   return (
     <div className="max-w-4xl mx-auto px-4 py-8 sm:py-10 space-y-8 animate-fade-in">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <button
-          type="button"
-          id="dashboard-generate-btn"
-          onClick={onGenerateFree}
-          className="inline-flex items-center gap-2 rounded-full bg-[var(--ink)] px-4 py-2 text-xs sm:text-sm font-medium text-white hover:bg-[var(--accent)] transition-colors cursor-pointer"
-        >
-          <Sparkles className="h-3.5 w-3.5" />
-          Generate free
-          <ArrowRight className="h-3.5 w-3.5" />
-        </button>
-
+      <div className="flex items-center justify-end">
         <button
           type="button"
           id="dashboard-refresh-btn"
@@ -1095,6 +1085,11 @@ export function DashboardView({ onGenerateFree }: DashboardViewProps) {
           Generate free
           <ArrowRight className="h-4 w-4" />
         </button>
+      </div>
+
+      {/* Rotating textured VOXONA wordmark matching the home screen */}
+      <div className="pt-4 pb-6 px-2 max-w-2xl mx-auto">
+        <VoxonaTextureWordmark />
       </div>
     </div>
   );
