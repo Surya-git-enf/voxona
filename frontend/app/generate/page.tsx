@@ -94,6 +94,7 @@ export default function GeneratePage() {
 
   const [customText, setCustomText] = useState("");
   const [busy, setBusy] = useState(false);
+  const [openingNext, setOpeningNext] = useState(false);
   const [scriptBusy, setScriptBusy] = useState<"generate" | "refine" | "translate" | null>(null);
   const [scriptModelLabel, setScriptModelLabel] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -126,6 +127,10 @@ export default function GeneratePage() {
       })
       .catch(() => {});
   }, []);
+
+  useEffect(() => {
+    router.prefetch("/evaluate");
+  }, [router]);
 
   useEffect(() => {
     let cancelled = false;
@@ -291,10 +296,10 @@ export default function GeneratePage() {
       return;
     }
     setBusy(true);
+    let navigating = false;
     try {
       const ok = await ensureConsentSaved();
       if (!ok) {
-        setBusy(false);
         return;
       }
       const res = await generateCustomPair({
@@ -324,11 +329,16 @@ export default function GeneratePage() {
         voiceId: voice,
         remainingToday: typeof res.remaining_today === "number" ? res.remaining_today : null,
       });
+      navigating = true;
+      setOpeningNext(true);
       router.push("/evaluate");
     } catch (err) {
       setError(err instanceof Error ? err.message : "Generation failed. Please retry.");
     } finally {
-      setBusy(false);
+      if (!navigating) {
+        setBusy(false);
+        setOpeningNext(false);
+      }
     }
   }
 
@@ -340,10 +350,10 @@ export default function GeneratePage() {
       return;
     }
     setBusy(true);
+    let navigating = false;
     try {
       const ok = await ensureConsentSaved();
       if (!ok) {
-        setBusy(false);
         return;
       }
       const res = await fetchNextBenchmark(testerId, language, voice);
@@ -365,11 +375,16 @@ export default function GeneratePage() {
         voiceId: voice,
         remainingToday: null,
       });
+      navigating = true;
+      setOpeningNext(true);
       router.push("/evaluate");
     } catch (err) {
       setError(err instanceof Error ? err.message : "Couldn't load a prompt right now. Please try again.");
     } finally {
-      setBusy(false);
+      if (!navigating) {
+        setBusy(false);
+        setOpeningNext(false);
+      }
     }
   }
 
@@ -967,7 +982,8 @@ export default function GeneratePage() {
             >
               {busy ? (
                 <>
-                  <Loader2 className="h-4 w-4 animate-spin" /> Generating Voice A &amp; B…
+                  <Loader2 className="h-4 w-4 animate-spin" />{" "}
+                  {openingNext ? "Opening comparison…" : "Generating Voice A & B…"}
                 </>
               ) : (
                 <>

@@ -54,6 +54,7 @@ export default function EvaluatePage() {
   const [note, setNote] = useState("");
   const [rateTab, setRateTab] = useState<"left" | "right">("left");
   const [busy, setBusy] = useState(false);
+  const [openingReveal, setOpeningReveal] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -61,6 +62,10 @@ export default function EvaluatePage() {
     setSession(loadActivePair());
     setHydrated(true);
   }, []);
+
+  useEffect(() => {
+    router.prefetch("/reveal");
+  }, [router]);
 
   const leftCount = countRated(leftRatings);
   const rightCount = countRated(rightRatings);
@@ -116,6 +121,7 @@ export default function EvaluatePage() {
       return;
     }
     setBusy(true);
+    let navigating = false;
     try {
       const res = await submitEvaluation({
         comparison_id: session.comparisonId,
@@ -135,11 +141,16 @@ export default function EvaluatePage() {
         preferred,
       });
       clearActivePair();
+      navigating = true;
+      setOpeningReveal(true);
       router.push("/reveal");
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not submit review.");
     } finally {
-      setBusy(false);
+      if (!navigating) {
+        setBusy(false);
+        setOpeningReveal(false);
+      }
     }
   }
 
@@ -336,7 +347,8 @@ export default function EvaluatePage() {
             >
               {busy ? (
                 <>
-                  <Loader2 className="h-4 w-4 animate-spin" /> Submitting…
+                  <Loader2 className="h-4 w-4 animate-spin" />{" "}
+                  {openingReveal ? "Opening results…" : "Submitting…"}
                 </>
               ) : (
                 <>
