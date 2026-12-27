@@ -21,9 +21,9 @@ const jetbrainsMono = JetBrains_Mono({
 });
 
 const SITE_URL = "https://voxona-five.vercel.app";
-const OG_TITLE = "Voxona — Generate. Choose. Download.";
+const OG_TITLE = "Voxona — AI voice lab for Sarvam AI";
 const OG_DESCRIPTION =
-  "Two AI voices. 11 Indian languages. Hear them side by side, pick the one that sounds human, reveal the models, and download clean audio free. With Sarvam AI.";
+  "Two voices. Eleven Indian languages. Listen closely, pick what sounds human, and keep studio-clear audio.";
 
 export const metadata: Metadata = {
   metadataBase: new URL(SITE_URL),

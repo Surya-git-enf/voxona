@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { ArrowDown, ArrowRight } from "lucide-react";
+import { ArrowRight } from "lucide-react";
 import { AppHeader } from "@/components/AppHeader";
 import { LetterRiseText, ScrollZoom } from "@/components/ScrollReveal";
 import { VoxonaLogo } from "@/components/VoxonaLogo";
@@ -65,7 +65,7 @@ export default function HomePage() {
 
       <main className="flex-1">
         {/* Band 1: Hero wordmark + letter-rise subtitle */}
-        <section className="max-w-xl mx-auto px-4 min-h-[72svh] flex flex-col justify-center py-12 sm:py-16 space-y-4 text-center sm:text-left">
+        <section className="max-w-xl mx-auto px-4 min-h-[66svh] flex flex-col justify-center py-12 sm:py-16 space-y-4 text-center sm:text-left">
           <h1 className="sr-only">Voxona</h1>
           <div className="max-w-[560px] mx-auto sm:mx-0 w-full">
             <VoxonaTextureWordmark />
@@ -82,31 +82,24 @@ export default function HomePage() {
           />
 
           <p className="pt-2 text-sm sm:text-base text-[var(--ink-muted)] leading-relaxed animate-fade-in">
-            Generate two Indian-language voices in random order across{" "}
-            <strong className="font-medium text-[var(--ink)]">11 languages</strong>. Rate 5 quick
-            qualities, wipe the snow to reveal the models, and download the take you love.
+            Two voices.{" "}
+            <strong className="font-medium text-[var(--ink)]">Eleven Indian languages.</strong>{" "}
+            Listen closely, choose what sounds human, and keep the audio you love.
           </p>
-
-          <div className="pt-8 flex justify-center sm:justify-start">
-            <span className="inline-flex items-center gap-1.5 font-mono text-[11px] uppercase tracking-[0.18em] text-[var(--ink-soft)]">
-              Scroll to explore
-              <ArrowDown className="h-3.5 w-3.5 animate-bounce" />
-            </span>
-          </div>
         </section>
 
         {/* Band 2: Scroll-triggered letter-rise steps + scroll-zoom CTA button */}
-        <section className="max-w-xl mx-auto px-4 pt-6 pb-24 sm:pb-32 space-y-12">
+        <section className="max-w-xl mx-auto px-4 pt-4 pb-24 sm:pb-32 space-y-12">
           <div className="space-y-2 text-center sm:text-left">
             <LetterRiseText
               as="h2"
-              text="How it works"
+              text="Hear the difference"
               staggerMs={28}
               className="font-serif text-2xl sm:text-3xl font-medium tracking-tight text-[var(--ink)]"
             />
             <LetterRiseText
               as="p"
-              text="Three quick steps from script to clean studio audio."
+              text="From your words to natural Indian speech."
               delayMs={120}
               staggerMs={12}
               className="text-sm text-[var(--ink-muted)]"
@@ -124,7 +117,7 @@ export default function HomePage() {
                 className="text-base font-semibold text-[var(--ink)]"
               />
               <p className="text-[11px] text-[var(--ink-soft)] leading-snug">
-                Pick language, voice &amp; text on one screen
+                Your words, your language
               </p>
             </div>
             <div className="space-y-1">
@@ -137,7 +130,7 @@ export default function HomePage() {
                 className="text-base font-semibold text-[var(--ink)]"
               />
               <p className="text-[11px] text-[var(--ink-soft)] leading-snug">
-                Hear A vs B with hidden labels &amp; rate 5 stars
+                Listen blind, trust your ear
               </p>
             </div>
             <div className="space-y-1">
@@ -150,7 +143,7 @@ export default function HomePage() {
                 className="text-base font-semibold text-[var(--ink)]"
               />
               <p className="text-[11px] text-[var(--ink-soft)] leading-snug">
-                Wipe snow to reveal models &amp; save audio
+                Reveal the winner, save it
               </p>
             </div>
           </div>
@@ -165,7 +158,7 @@ export default function HomePage() {
               <ArrowRight className="h-4 w-4" />
             </Link>
             <p className="text-center text-xs text-[var(--ink-soft)]">
-              No sign-up required · With Sarvam AI
+              AI voice lab for Sarvam AI
             </p>
           </ScrollZoom>
         </section>

@@ -187,7 +187,7 @@ export function MultiLangPanel({
                 ))}
               </div>
               <p className="text-[10px] text-[var(--ink-soft)]">
-                Tap to add a cue — kept in every language automatically
+                Add a tone or reaction
               </p>
             </div>
           )}
@@ -195,10 +195,10 @@ export function MultiLangPanel({
           <div className="flex items-center justify-between text-[11px] text-[var(--ink-soft)]">
             <span>
               {typeof remainingToday === "number"
-                ? `${remainingToday} free tries left today`
+                ? `${remainingToday} daily sessions left`
                 : dailyLimit
-                  ? `Counts as 1 of your ${dailyLimit} daily tries`
-                  : "Counts as 1 daily try"}
+                  ? "Uses 1 daily session"
+                  : "1 daily session"}
             </span>
             <span className="font-mono tabular-nums">
               {text.length}/{MAX_CHARS}
@@ -282,11 +282,10 @@ export function MultiLangPanel({
               className="mt-0.5 h-4 w-4 accent-[var(--accent)] shrink-0"
             />
             <span>
-              I agree that{" "}
               <strong className="text-[var(--ink)]">
-                anonymous results may be shared to improve voice quality
-              </strong>
-              . No account is created.
+                Anonymous ratings may be shared
+              </strong>{" "}
+              to improve voice AI.
             </span>
           </label>
         ) : (
@@ -305,11 +304,11 @@ export function MultiLangPanel({
         >
           {busy ? (
             <>
-              <Loader2 className="h-4 w-4 animate-spin" /> Creating {selectedLangs.length} voices…
+              <Loader2 className="h-4 w-4 animate-spin" /> Speaking in {selectedLangs.length} languages…
             </>
           ) : (
             <>
-              <Globe2 className="h-4 w-4" /> Create {selectedLangs.length} voices{" "}
+              <Globe2 className="h-4 w-4" /> Speak in {selectedLangs.length} languages{" "}
               <ArrowRight className="h-4 w-4" />
             </>
           )}

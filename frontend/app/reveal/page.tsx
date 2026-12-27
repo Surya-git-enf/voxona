@@ -109,10 +109,10 @@ export default function RevealPage() {
                   <CheckCircle2 className="h-5 w-5 shrink-0" />
                   <div>
                     <div className="text-sm font-semibold">
-                      Review saved · Wipe snow to reveal models
+                      Brush away the snow
                     </div>
                     <div className="text-xs opacity-85">
-                      Thanks for your honest review. Downloads are unlocked below.
+                      Your audio is ready below.
                     </div>
                   </div>
                 </div>
@@ -205,9 +205,8 @@ export default function RevealPage() {
 
               <div className="rounded-xl border border-[var(--border)] bg-[var(--surface-muted)]/95 px-4 py-3 text-xs text-[var(--ink-muted)] leading-relaxed space-y-1.5">
                 <p>
-                  <strong className="text-[var(--ink)]">Credit model:</strong> When companies fund
-                  voice evaluations on Voxona, 50% of the evaluation value returns to reviewers as
-                  free TTS credits. Payouts are not active in this preview.
+                  <strong className="text-[var(--ink)]">Listener rewards:</strong> Future sponsored
+                  evaluations return 50% back as voice credits. Preview mode only.
                 </p>
                 {hasElevenLabs && (
                   <p className="text-[11px] text-[var(--ink-soft)]">
@@ -240,14 +239,14 @@ export default function RevealPage() {
                     id="reveal-another-btn"
                     className="inline-flex items-center justify-center gap-2 rounded-xl bg-[var(--ink)] px-5 py-3.5 text-sm font-medium text-white hover:bg-[var(--accent)] transition-colors"
                   >
-                    Generate free again
+                    Try another line
                   </Link>
                   <Link
                     href="/dashboard"
                     id="reveal-dashboard-btn"
                     className="inline-flex items-center justify-center gap-2 rounded-xl border border-[var(--border-strong)] bg-[var(--surface)] px-5 py-3.5 text-sm font-medium text-[var(--ink)] hover:border-[var(--ink)] transition-colors"
                   >
-                    <BarChart3 className="h-4 w-4" /> View live dashboard
+                    <BarChart3 className="h-4 w-4" /> See results
                   </Link>
                 </div>
               </div>

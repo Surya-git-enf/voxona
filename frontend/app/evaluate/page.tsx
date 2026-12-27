@@ -76,7 +76,7 @@ export default function EvaluatePage() {
 
   const missingHint = useMemo(() => {
     if (!listened.left || !listened.right) {
-      return "Play both Voice A and Voice B to unlock submission & download.";
+      return "Listen to both takes to continue.";
     }
     if (!preferred) return "Pick Voice A, Voice B, or No preference above.";
     if (!leftComplete) {
@@ -158,8 +158,7 @@ export default function EvaluatePage() {
               No active voice pair
             </h1>
             <p className="text-sm text-[var(--ink-muted)]">
-              Generate two voices first so you can listen, rate, and reveal which model made each
-              take.
+              Create a pair of voices to start listening.
             </p>
             <Link
               href="/generate"
@@ -185,7 +184,7 @@ export default function EvaluatePage() {
 
             <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-5 space-y-1.5">
               <div className="text-[11px] uppercase tracking-wide text-[var(--ink-soft)]">
-                Script spoken by both voices
+                Your line
               </div>
               <p className="text-base sm:text-lg text-[var(--ink)] leading-relaxed">
                 {session.prompt.text}
@@ -196,7 +195,7 @@ export default function EvaluatePage() {
               <AudioPlayerCard
                 id="clip-a"
                 label="Voice A"
-                sublabel="Hidden until you submit"
+                sublabel="Blind take"
                 src={session.leftUrl}
                 isActive={activeAudio === "clip-a"}
                 listened={listened.left}
@@ -207,7 +206,7 @@ export default function EvaluatePage() {
               <AudioPlayerCard
                 id="clip-b"
                 label="Voice B"
-                sublabel="Hidden until you submit"
+                sublabel="Blind take"
                 src={session.rightUrl}
                 isActive={activeAudio === "clip-b"}
                 listened={listened.right}
@@ -341,7 +340,7 @@ export default function EvaluatePage() {
                 </>
               ) : (
                 <>
-                  Submit &amp; reveal models <ArrowRight className="h-4 w-4" />
+                  Reveal the winner <ArrowRight className="h-4 w-4" />
                 </>
               )}
             </button>

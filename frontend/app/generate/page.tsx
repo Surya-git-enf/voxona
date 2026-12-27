@@ -392,10 +392,10 @@ export default function GeneratePage() {
               </h1>
               <p className="text-sm text-[var(--ink-muted)]">
                 {mode === "bughunt"
-                  ? "Tap a tricky line to hear how naturally both voices handle real speech."
+                  ? "Real names, prices, and emotion — hear what holds up."
                   : mode === "multilang"
-                    ? "Write once and hear it spoken in up to 3 Indian languages. Counts as 1 daily try."
-                    : "Pick a language and voice, add your line, and hear two takes side by side."}
+                    ? "One line, spoken naturally across three languages."
+                    : "Write a line and hear it come to life in two voices."}
               </p>
             </div>
 
@@ -738,7 +738,7 @@ export default function GeneratePage() {
                   {scriptModelLabel
                     ? scriptModelLabel
                     : dailyLimit
-                      ? `${dailyLimit} free tries per day`
+                      ? `${dailyLimit} daily sessions`
                       : "Write naturally for best results"}
                 </span>
                 <span className="font-mono tabular-nums">
@@ -910,11 +910,10 @@ export default function GeneratePage() {
                     className="mt-0.5 h-4 w-4 accent-[var(--accent)] shrink-0"
                   />
                   <span>
-                    I agree that{" "}
                     <strong className="text-[var(--ink)]">
-                      aggregated, anonymized results may be shared with paying companies
+                      Aggregated, anonymous ratings may be shared
                     </strong>{" "}
-                    benchmarking voice models. No account is created.
+                    with partner companies improving voice AI.
                   </span>
                 </label>
 
@@ -954,7 +953,7 @@ export default function GeneratePage() {
               </div>
             ) : (
               <div className="flex items-center gap-1.5 text-[11px] text-[var(--sage)] pt-1">
-                <Check className="h-3.5 w-3.5" /> Consent saved on this browser
+                <Check className="h-3.5 w-3.5" /> Saved on this device
               </div>
             )}
 
@@ -984,7 +983,7 @@ export default function GeneratePage() {
                 Try a ready-made prompt
               </div>
               <p className="text-xs text-[var(--ink-muted)]">
-                Uses your selected language and voice. Doesn&apos;t count toward your daily limit.
+                Instant listening — always free.
               </p>
             </div>
             <button

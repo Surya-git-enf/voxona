@@ -268,10 +268,10 @@ export function DashboardView({ onGenerateFree }: DashboardViewProps) {
 
         <div className="space-y-1.5">
           <h1 className="font-serif text-3xl sm:text-4xl font-medium tracking-tight text-[var(--ink)]">
-            Aggregated Results
+            Listener Results
           </h1>
           <p className="text-sm text-[var(--ink-muted)]">
-            Anonymized side-by-side results for{" "}
+            Anonymous head-to-head picks for{" "}
             <span className="font-mono text-xs bg-[var(--surface-muted)] px-1.5 py-0.5 rounded">
               {modelA}
             </span>{" "}
@@ -279,7 +279,7 @@ export function DashboardView({ onGenerateFree }: DashboardViewProps) {
             <span className="font-mono text-xs bg-[var(--surface-muted)] px-1.5 py-0.5 rounded">
               {modelB}
             </span>
-            . No tester IDs or private notes are shown.
+            .
           </p>
         </div>
       </div>
@@ -546,7 +546,7 @@ export function DashboardView({ onGenerateFree }: DashboardViewProps) {
                     Where <span className="font-mono text-sm">{modelA}</span> lost
                   </h2>
                   <p className="text-xs text-[var(--ink-soft)]">
-                    Up to 3 real anonymous examples where listeners preferred {modelB}.
+                    Recent lines where listeners chose {modelB}.
                   </p>
                 </div>
                 <button
@@ -633,9 +633,9 @@ export function DashboardView({ onGenerateFree }: DashboardViewProps) {
       {/* Bottom CTA so users can generate another pair right from the end of the dashboard */}
       <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface-muted)] p-5 sm:p-6 flex flex-wrap items-center justify-between gap-4">
         <div className="space-y-0.5">
-          <div className="text-base font-semibold text-[var(--ink)]">Want to test another line?</div>
+          <div className="text-base font-semibold text-[var(--ink)]">Hear your own words</div>
           <p className="text-xs text-[var(--ink-muted)]">
-            Generate two fresh voices in any of 11 Indian languages and download your favorite free.
+            Create two fresh takes across 11 Indian languages.
           </p>
         </div>
         <button
