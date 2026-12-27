@@ -979,13 +979,41 @@ def test_v4_pro_anchor_shuffle_and_historical_pairs(reset_state, monkeypatch):
     monkeypatch.setattr(main_mod, "ANCHOR_MODEL", "bulbul:v4-pro")
     monkeypatch.setattr(main_mod, "CHALLENGER_MODELS", ["bulbul:v4-flash", "bulbul:v3"])
 
+    # No v4-pro data yet -> smart default picks highest-count pair (v4-flash vs v3, count=1) instead of empty tab
     dash_default = client.get("/api/dashboard").json()
-    assert dash_default["active_pair"] == {"anchor": "bulbul:v4-pro", "challenger": "bulbul:v4-flash"}
-    assert dash_default["count"] == 0
+    assert dash_default["active_pair"] == {"anchor": "bulbul:v4-flash", "challenger": "bulbul:v3"}
+    assert dash_default["count"] == 1
     assert any(
-        p["anchor"] == "bulbul:v4-flash" and p["challenger"] == "bulbul:v3" and p["count"] == 1
+        p["anchor"] == "bulbul:v4-pro" and p["challenger"] == "bulbul:v4-flash" and p["count"] == 0
         for p in dash_default["pairs"]
     )
+
+    # Once a v4-pro pair has data, default prefers v4-pro
+    fake_db.store["comparisons"].append(
+        {
+            "id": str(uuid.uuid4()),
+            "tester_id": str(uuid.uuid4()),
+            "prompt_id": None,
+            "voice": "ritu-hi",
+            "language": "hi",
+            "category": "custom",
+            "custom_text": "नमस्ते Voxona",
+            "left_model": "bulbul:v4-pro",
+            "right_model": "bulbul:v4-flash",
+            "left_url": "https://demo/p.wav",
+            "right_url": "https://demo/f.wav",
+            "submitted_at": "2026-12-26T10:05:00+00:00",
+            "preferred": "left",
+            "ratings": {
+                "bulbul:v4-pro": sample_rating(5),
+                "bulbul:v4-flash": sample_rating(4),
+            },
+            "tags": {"bulbul:v4-pro": [], "bulbul:v4-flash": []},
+        }
+    )
+    dash_pro = client.get("/api/dashboard").json()
+    assert dash_pro["active_pair"] == {"anchor": "bulbul:v4-pro", "challenger": "bulbul:v4-flash"}
+    assert dash_pro["count"] == 1
 
     dash_hist = client.get(
         "/api/dashboard",

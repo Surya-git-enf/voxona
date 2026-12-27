@@ -5,9 +5,11 @@ import { useEffect, useState } from "react";
 import {
   ArrowRight,
   BarChart3,
+  Check,
   CheckCircle2,
   Coins,
   Download,
+  Share2,
   Sparkles,
 } from "lucide-react";
 import { AppHeader } from "@/components/AppHeader";
@@ -21,11 +23,46 @@ export default function RevealPage() {
   const [data, setData] = useState<ActiveRevealSession | null>(null);
   const [hydrated, setHydrated] = useState(false);
   const [activeAudio, setActiveAudio] = useState("");
+  const [copied, setCopied] = useState(false);
 
   useEffect(() => {
     setData(loadActiveReveal());
     setHydrated(true);
   }, []);
+
+  async function handleShare() {
+    if (!data) return;
+    const pickedModel =
+      data.preferred === "left"
+        ? data.reveal.left_model
+        : data.preferred === "right"
+          ? data.reveal.right_model
+          : null;
+    const line = pickedModel
+      ? `Just ran a blind A/B voice test on Voxona (${data.reveal.left_model} vs ${data.reveal.right_model}) — my ears picked ${pickedModel}! Try it free across 11 Indian languages:`
+      : `Just ran a blind A/B voice test on Voxona (${data.reveal.left_model} vs ${data.reveal.right_model}) — it was a tie! Try it free across 11 Indian languages:`;
+    const shareText = `${line}\nhttps://voxona-five.vercel.app\n@SarvamAI @SarvamForDevs`;
+
+    if (typeof navigator !== "undefined" && typeof navigator.share === "function") {
+      try {
+        await navigator.share({
+          title: "Voxona — Blind AI Voice Test",
+          text: shareText,
+        });
+        return;
+      } catch {
+        // User cancelled or share failed — fall through to clipboard copy
+      }
+    }
+
+    try {
+      await navigator.clipboard.writeText(shareText);
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 2200);
+    } catch {
+      // ignore clipboard errors on restricted browsers
+    }
+  }
 
   const hasElevenLabs =
     data?.reveal.left_provider === "elevenlabs" ||
@@ -180,21 +217,39 @@ export default function RevealPage() {
                 )}
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <Link
-                  href="/generate"
-                  id="reveal-another-btn"
-                  className="inline-flex items-center justify-center gap-2 rounded-xl bg-[var(--ink)] px-5 py-3.5 text-sm font-medium text-white hover:bg-[var(--accent)] transition-colors"
+              <div className="space-y-3">
+                <button
+                  type="button"
+                  id="reveal-share-btn"
+                  onClick={handleShare}
+                  className="w-full inline-flex items-center justify-center gap-2 rounded-xl border border-[var(--accent)] bg-[var(--accent-soft)] px-5 py-3.5 text-sm font-semibold text-[var(--accent)] hover:bg-[var(--accent)] hover:text-white transition-colors cursor-pointer"
                 >
-                  Generate free again
-                </Link>
-                <Link
-                  href="/dashboard"
-                  id="reveal-dashboard-btn"
-                  className="inline-flex items-center justify-center gap-2 rounded-xl border border-[var(--border-strong)] bg-[var(--surface)] px-5 py-3.5 text-sm font-medium text-[var(--ink)] hover:border-[var(--ink)] transition-colors"
-                >
-                  <BarChart3 className="h-4 w-4" /> View live dashboard
-                </Link>
+                  {copied ? (
+                    <>
+                      <Check className="h-4 w-4" /> Copied post for X / WhatsApp
+                    </>
+                  ) : (
+                    <>
+                      <Share2 className="h-4 w-4" /> Share result
+                    </>
+                  )}
+                </button>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <Link
+                    href="/generate"
+                    id="reveal-another-btn"
+                    className="inline-flex items-center justify-center gap-2 rounded-xl bg-[var(--ink)] px-5 py-3.5 text-sm font-medium text-white hover:bg-[var(--accent)] transition-colors"
+                  >
+                    Generate free again
+                  </Link>
+                  <Link
+                    href="/dashboard"
+                    id="reveal-dashboard-btn"
+                    className="inline-flex items-center justify-center gap-2 rounded-xl border border-[var(--border-strong)] bg-[var(--surface)] px-5 py-3.5 text-sm font-medium text-[var(--ink)] hover:border-[var(--ink)] transition-colors"
+                  >
+                    <BarChart3 className="h-4 w-4" /> View live dashboard
+                  </Link>
+                </div>
               </div>
             </section>
           </>

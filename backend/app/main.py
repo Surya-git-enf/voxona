@@ -1416,7 +1416,14 @@ def dashboard(challenger: str | None = None, anchor: str | None = None):
         ) or next((pk for pk in pair_order if pk[1] == challenger), None)
         active_pair = matched if matched else (default_anchor, challenger)
     elif pair_order:
-        active_pair = pair_order[0]
+        # Prefer the default anchor (bulbul:v4-pro) pair with the most real reviews;
+        # otherwise pick whichever pair has the most real reviews so judges never land on an empty tab.
+        anchor_with_data = [pk for pk in pair_order if pk[0] == default_anchor and pair_counts.get(pk, 0) > 0]
+        if anchor_with_data:
+            active_pair = max(anchor_with_data, key=lambda pk: pair_counts.get(pk, 0))
+        else:
+            any_with_data = [pk for pk in pair_order if pair_counts.get(pk, 0) > 0]
+            active_pair = max(any_with_data, key=lambda pk: pair_counts.get(pk, 0)) if any_with_data else pair_order[0]
     else:
         active_pair = (default_anchor, MODELS[1])
 
