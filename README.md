@@ -1,108 +1,233 @@
-# Voxona
+<div align="center">
 
-**An AI voice lab** for blind A/B listening and downloadable speech across **all 11 Sarvam Bulbul languages** (`Hindi`, `Telugu`, `Tamil`, `Kannada`, `Malayalam`, `Bengali`, `Gujarati`, `Marathi`, `Punjabi`, `Odia`, `English (India)`).
+<img src="frontend/public/og-landscape.jpg" alt="Voxona — AI voice lab for Sarvam AI" width="640" />
 
-Built for the **Sarvam AI Year-End Hackathon (Beta Testers Track)** — answering one question with real listener data: **where does `bulbul:v4-pro` actually sound more human, and where does it still fail?**
+<h1>✨ Voxona</h1>
 
-- **Live app:** https://voxona-five.vercel.app/
-- **API:** https://voxona.onrender.com (`/health`, `/api/health/providers`, `/docs`)
-- **Demo video (< 2 min):** *Add Loom / YouTube link here before final submission*
+<p>
+  <strong>The blind A/B voice lab for Sarvam AI</strong><br/>
+  <em>Two voices. Eleven Indian languages. Listen closely, pick what sounds human, keep studio-clear audio.</em>
+</p>
+
+<p>
+  <a href="https://voxona-five.vercel.app/">
+    <img src="https://img.shields.io/badge/🚀_Try_Live_App-C2410C?style=for-the-badge&logo=vercel&logoColor=white" alt="Try Live App" />
+  </a>
+  <a href="https://voxona-five.vercel.app/generate">
+    <img src="https://img.shields.io/badge/🎙️_Generate_Free-181715?style=for-the-badge" alt="Generate Free" />
+  </a>
+  <a href="https://voxona-five.vercel.app/dashboard">
+    <img src="https://img.shields.io/badge/📊_Live_Results-0F766E?style=for-the-badge" alt="Live Results" />
+  </a>
+  <a href="https://voxona.onrender.com/docs">
+    <img src="https://img.shields.io/badge/⚡_API_Docs-1D4ED8?style=for-the-badge&logo=fastapi&logoColor=white" alt="API Docs" />
+  </a>
+</p>
+
+<p>
+  <img src="https://img.shields.io/badge/Sarvam_AI-Bulbul_v4_Pro_Live-EA580C?style=flat-square" alt="Bulbul v4 Pro Live" />
+  <img src="https://img.shields.io/badge/Languages-11_Indian_Langs-181715?style=flat-square" alt="11 Languages" />
+  <img src="https://img.shields.io/badge/Voices-42_Verified_(126_Mappings)-6D28D9?style=flat-square" alt="42 Voices" />
+  <img src="https://img.shields.io/badge/Tests-17%2F17_Passing-15803D?style=flat-square" alt="17/17 Tests" />
+  <img src="https://img.shields.io/badge/Track-Beta_Testers_2026-B45309?style=flat-square" alt="Beta Testers Track" />
+</p>
+
+<p>
+  <img src="https://img.shields.io/badge/Next.js_16-000000?style=flat-square&logo=nextdotjs&logoColor=white" alt="Next.js 16" />
+  <img src="https://img.shields.io/badge/FastAPI-009688?style=flat-square&logo=fastapi&logoColor=white" alt="FastAPI" />
+  <img src="https://img.shields.io/badge/Supabase-3FCF8E?style=flat-square&logo=supabase&logoColor=white" alt="Supabase" />
+  <img src="https://img.shields.io/badge/Tailwind_CSS-06B6D4?style=flat-square&logo=tailwindcss&logoColor=white" alt="Tailwind CSS" />
+  <img src="https://img.shields.io/badge/Recharts-22B5BF?style=flat-square" alt="Recharts" />
+</p>
+
+> 🎬 **Demo Video (< 2 min):** *Add YouTube / Loom link here before final submission*
+
+</div>
 
 ---
 
-## Sarvam AI Products Used (3 — Live in Production)
+## 💡 Why Voxona?
 
-1. **Bulbul TTS — `bulbul:v4-pro` live (`sarvamai==0.1.54a1`)**, **`bulbul:v4-flash`**, and **`bulbul:v3`** — `bulbul:v4-pro` is the **anchor in every new comparison** (`timeout=90`, exact 12 official English emotion/sound tags, `request_id` & `warnings` logging, automatic `400` speaker fallback). 48 kHz studio speech, number/English normalization, 42 SDK-verified personas (126 mappings across all 11 languages), plus user-tunable **speed (pace)**, **pitch**, **loudness**, **expressiveness (temperature)**, and **sample rate**.
-2. **Sarvam 105B Conversations** (`sarvam-105b-conversations`) — powers `POST /api/script` to write crisp (≤15 s) Voxona scripts and refine user prompts with **mood-matched Bulbul v4 Pro tags** (preserving valid English tags, stripping invalid cues, fixing missing spacing).
-3. **Mayura Translate** (`mayura:v1`) — powers `POST /api/translate` with **tag-preserving chunk translation** (`mode="modern-colloquial"`, `output_script="spoken-form-in-native"`, auto-detection, speaker gender agreement). Splits English Pro tags out before translation so `<happy>` and `[LAUGH]` are **never** mangled by the translator.
+Most voice demos play one cherry-picked clip. **Voxona lets your own ears decide.**
 
-*Optional cross-provider challenger:* when `ELEVENLABS_API_KEY` is configured, Voxona pairs constant **`bulbul:v4-pro`** randomly against **`bulbul:v4-flash`**, **`bulbul:v3`**, **`eleven_v3`** (with automatic `<angle>` → `[bracket]` tag translation + discrete Natural stability), and **`eleven_flash_v2_5`** while keeping every model pair **strictly separated** on `/dashboard`.
+Built for the **Sarvam AI Year-End Hackathon (Beta Testers Track)**, Voxona puts **`bulbul:v4-pro`** head-to-head against **`bulbul:v4-flash`**, **`bulbul:v3`**, and optional **ElevenLabs** challengers across **all 11 Indian languages** — answering one honest question with real listener votes:
 
----
-
-## User Flow (`Generate · Choose · Download`)
-
-| Route | Screen | What happens |
-| --- | --- | --- |
-| `/` | Home | 14-pill `V` rising splash → rotating outlined `VOXONA` wordmark (8 textures at `1.1×`) → scroll letter-rise steps → scroll-zoom `Generate free` |
-| `/generate` | Studio | Single-page picker: **11 languages**, **Female/Male voices**, **Prompt script** (`Try sample` / `Refine text` / `Translate` / `New`), **1-tap 12 Pro tag chips**, collapsible **Voice settings**, consent & `Generate` |
-| `/evaluate` | Blind A/B | **CSPRNG 50/50** A/B order (`secrets.SystemRandom`), random UUID audio URLs, no autoplay, hidden labels, preference pick + **5 mandatory un-defaulted star ratings** (`quality`, `language`, `slang`, `pronunciation`, `overall`) + optional failure tags & private note |
-| `/reveal` | Reveal | Pure-white falling snow + **interactive wipe-to-reveal snow** covering both model names, evaluation-gated **WAV / MP3 download** (`403` before submit), **1-tap Share result** button, and `+50` illustrative wallet credits |
-| `/dashboard` | Results | `V × Sarvam` logo lockup, **smart default pair tab** (opens the highest-count `bulbul:v4-pro` pair instead of an empty tab), separate pair switcher tabs, **leading model card**, `preliminary` warning below 30 comparisons, Recharts dimension/category charts, language/voice splits, failure tags, up to **3 anonymized losses**, and `Generate free` CTA |
+> **🎯 Where does `bulbul:v4-pro` genuinely sound more human — and where does it still trip up?**
 
 ---
 
-## Architecture
+## ✨ What You Can Do (Zero Hype, Pure Listening)
+
+<table>
+  <tr>
+    <td width="50%">
+      <h3>🎧 1. Generate</h3>
+      Type your own line, tap <strong>Try sample</strong>, <strong>Refine text</strong>, or <strong>Translate</strong> into any of <strong>11 languages</strong>. Pick a Female or Male persona, tune speed/pitch/loudness, and drop in <strong>emotion + intensity cues</strong> like <code>&lt;happy-high&gt;</code> or <code>[LAUGH--LOW]</code>.
+    </td>
+    <td width="50%">
+      <h3>⚖️ 2. Choose</h3>
+      Hear <strong>Voice A</strong> and <strong>Voice B</strong> blind (shuffled 50/50 with OS-level randomness, hidden names, zero autoplay). Pick the more human take and star all <strong>5 categories</strong> — <em>Quality · Language · Slang &amp; mix · Pronunciation · Overall</em>.
+    </td>
+  </tr>
+  <tr>
+    <td width="50%">
+      <h3>❄️ 3. Reveal &amp; Download</h3>
+      <strong>Wipe away falling snow</strong> to reveal which model won. Your review unlocks studio-clear <strong>WAV / MP3 downloads</strong>, a 1-tap <strong>Share result</strong> card, and <strong>+50 illustrative credits</strong>.
+    </td>
+    <td width="50%">
+      <h3>📊 4. Explore Live Results</h3>
+      Jump into the <strong>All vs <code>bulbul:v4-pro</code></strong> overview, compare every matchup separately with stacked win-rate charts, inspect failure tags, listen to real losses, and copy an anonymized <strong>Markdown bug report</strong>.
+    </td>
+  </tr>
+</table>
+
+---
+
+## 🔥 Studio Modes Inside `/generate`
+
+| Mode | Badge | What makes it awesome |
+| :--- | :---: | :--- |
+| **Single Take** | ![Single](https://img.shields.io/badge/Blind_A%2FB-C2410C?style=flat-square) | Constant `bulbul:v4-pro` vs random challenger across 11 languages, collapsible studio controls, and 1-tap **Refine** & **Translate**. |
+| **Bug Hunt** | ![Bug Hunt](https://img.shields.io/badge/49_Stress_Tests-B45309?style=flat-square) | Curated tricky lines for every language — **Names · Numbers & ₹ prices · Mixed English · Whisper · Laugh · Tone shifts** — plus 1-tap **Copy report**. |
+| **3 Languages** | ![3 Langs](https://img.shields.io/badge/1_Daily_Try-0F766E?style=flat-square) | Write once, speak in **2–3 Indian languages** preserving your exact cues, **rate each language (ratings-only)** to see which performs best, and unlock all 3 WAVs! |
+
+### 🎭 Emotion + Intensity Tags (`Low · Med · High`)
+
+Pick a level chip right above the script box or type your own — e.g. **`<happy-high>`**, **`[LAUGH--LOW]`**, **`[MOANING-HIGH]`**, **`[CRY_3]`**.
+
+- ✅ **Safe by design:** Mapped cleanly to official supported tags on `bulbul:v4-pro` (`<happy> <sad> <angry> <fear> <confused> <lust> <whisper> <shout>` & `[LAUGH] [CRY] [SIGH] [COUGH]`) and `eleven_v3` — **tag words are NEVER spoken aloud**.
+- 🎚️ **Real delivery tuning:** `LOW` and `HIGH` adjust actual `pace`, `pitch`, and `loudness` on `bulbul:v4-pro` (clamped to official limits) and switch `eleven_v3` to Creative stability (`0.0`) on `HIGH`.
+- 🔒 **Locked on Refine & Translate:** **Refine text** and **Translate** split tags out *before* calling Sarvam 105B / Mayura so your exact tags stay **byte-for-byte intact**!
+
+---
+
+## 🧠 3 Sarvam AI Products — All Live in Production
+
+| # | Sarvam Product | Model ID | Role in Voxona |
+| :-: | :--- | :--- | :--- |
+| 1 | **Bulbul TTS** | `bulbul:v4-pro` *(anchor)*<br/>`bulbul:v4-flash` · `bulbul:v3` | `sarvamai==0.1.54a1`, `timeout=90`, 12 official tags, 48 kHz studio speech, 42 verified voices (126 mappings), `request_id` & `warnings` logging, auto `400` speaker fallback. |
+| 2 | **Sarvam 105B** | `sarvam-105b-conversations` | Powers `POST /api/script` for crisp ≤15 s voice-over scripts with mood-matched tags and **exact-tag-preserving Refine**. |
+| 3 | **Mayura Translate** | `mayura:v1` | Powers `POST /api/translate` & `POST /api/generate-multilang` (`modern-colloquial`, native spoken script, gender agreement) with **zero tag corruption**. |
+
+> **🌍 All 11 Languages Supported:** `Hindi` · `Telugu` · `Tamil` · `Kannada` · `Malayalam` · `Bengali` · `Gujarati` · `Marathi` · `Punjabi` · `Odia` · `English (India)`
+
+> **🤝 Optional Challengers:** With `ELEVENLABS_API_KEY` set, Voxona also rotates in `eleven_v3` (all 11 languages) and `eleven_flash_v2_5` (`hi`, `ta`, `en` only — auto-filtered elsewhere) while keeping **every model pair strictly separate** on `/dashboard`.
+
+---
+
+## 📈 Live Snapshot *(Real Data — Preliminary)*
+
+> Snapshot fetched from [`/api/dashboard`](https://voxona.onrender.com/api/dashboard) on **27 Dec 2026**. Under 30 comparisons = **directional only**, never claimed as statistically significant.
+
+| Matchup | Comparisons | Status |
+| :--- | :---: | :---: |
+| **`bulbul:v4-pro` vs `bulbul:v4-flash`** | `2` | ![Active](https://img.shields.io/badge/Live_Anchor-15803D?style=flat-square) |
+| **`bulbul:v4-pro` vs `bulbul:v3`** | `3` | ![Active](https://img.shields.io/badge/Live_Anchor-15803D?style=flat-square) |
+| **`bulbul:v4-pro` vs `eleven_v3`** | `3` | ![Active](https://img.shields.io/badge/Live_Anchor-15803D?style=flat-square) |
+| **`bulbul:v4-pro` vs `eleven_flash_v2_5`** | `3` | ![Active](https://img.shields.io/badge/Live_Anchor-15803D?style=flat-square) |
+| `bulbul:v4-flash` vs `bulbul:v3` *(earlier)* | `4` | ![Archived](https://img.shields.io/badge/Historical-64748B?style=flat-square) |
+| `bulbul:v4-flash` vs `eleven_v3` *(earlier)* | `1` | ![Archived](https://img.shields.io/badge/Historical-64748B?style=flat-square) |
+| **Total (5 unique listeners)** | **`16`** *(**`11`** vs v4-pro)* | ![Preliminary](https://img.shields.io/badge/Preliminary-B45309?style=flat-square) |
+
+---
+
+## 🏗️ Architecture
 
 ```mermaid
 flowchart LR
-    U["User (Mobile / Desktop)"]
-    FE["Next.js App Router (Vercel)\n/ · /generate · /evaluate · /reveal · /dashboard"]
-    API["FastAPI Backend (Render)\nsarvamai==0.1.54a1"]
-    PRO["Sarvam Bulbul v4 Pro (Anchor)\n12 official tags · 90s timeout"]
-    TTS["Sarvam Bulbul v4 Flash / v3\n(48 kHz · preprocessing)"]
-    LLM["Sarvam 105B Conversations\n(/api/script — mood-matched)"]
-    TR["Sarvam Mayura v1\n(/api/translate — tag-preserving)"]
-    EL["Optional ElevenLabs\n(eleven_v3 / eleven_flash_v2_5)"]
-    DB["Supabase\n(Postgres + public audio bucket)"]
-    GEN["scripts/generate.py\n(Offline benchmark clips)"]
+    U["📱 User\nMobile / Desktop"]
+    FE["▲ Next.js 16 (Vercel)\n/ · /generate · /evaluate · /reveal · /dashboard"]
+    API["⚡ FastAPI (Render)\nsarvamai==0.1.54a1"]
+    PRO["🎙️ Bulbul v4 Pro\nAnchor · 12 tags + levels · 90s"]
+    TTS["🔊 Bulbul v4 Flash / v3\n48 kHz · preprocessing"]
+    LLM["🧠 Sarvam 105B\n/api/script · tag-locked refine"]
+    TR["🌐 Mayura v1\n/api/translate · tag-preserving"]
+    EL["🎧 Optional ElevenLabs\neleven_v3 · flash_v2_5 (hi/ta/en)"]
+    DB["🗄️ Supabase\nPostgres + public audio bucket"]
 
     U --> FE --> API
     API --> DB
-    API -->|"Every comparison"| PRO
-    API -->|"Random challenger"| TTS
-    API -.->|"if ELEVENLABS_API_KEY set"| EL
-    API -->|"POST /api/script"| LLM
-    API -->|"POST /api/translate"| TR
-    GEN --> TTS
-    GEN --> DB
+    API -->|"Every A/B pair"| PRO
+    API -->|"CSPRNG opponent"| TTS
+    API -.->|"optional key"| EL
+    API -->|"Write / Refine"| LLM
+    API -->|"Translate / 3 Langs"| TR
 ```
 
 ---
 
-## API Endpoints
+## 🐞 Real Beta Findings & Bugs Caught
 
-- `GET /health` — Health check
-- `GET /api/config` — Public defaults (`max_chars`, `user_daily_limit`, `sample_rates`, TTS defaults; never exposes secrets or hidden model IDs)
-- `GET /api/languages` — All 11 supported languages
-- `GET /api/voices?language=<code>` — Expressive Female/Male voice options with style & emotion labels
-- `POST /api/script` — Write or refine a natural ≤15 s script with `sarvam-105b-conversations`
-- `POST /api/translate` — Colloquial speech-ready translation with `mayura:v1` (`source_language="auto"`, voice gender agreement)
-- `POST /api/profile` — Save optional display name, experience level, and consent
-- `GET /api/next?tester_id=<uuid>&language=<code>&voice=<id>` — Next pre-generated benchmark pair (random A/B order)
-- `POST /api/generate` — Synthesize custom pair (`bulbul:v4-flash` vs random challenger, identical voice controls applied to both)
-- `POST /api/submit` — Save 5-star evaluation, reveal models, unlock download & credit ledger entry
-- `GET /api/download/{comparison_id}/{left|right}?tester_id=<uuid>` — Evaluation-gated `.wav` / `.mp3` download (`403` before submit)
-- `GET /api/wallet?tester_id=<uuid>` — Credit balance & history
-- `GET /api/dashboard?challenger=<model>` — Public anonymized pair-scoped stats, `winner`, `pairs`, failure tags & up to 3 `MODEL_A` losses (no `tester_id` or `note`)
-- `GET /api/export` — Full CSV export across all pairs (`X-Admin-Key` header required)
+| # | Area | What broke in real testing | How Voxona fixed it |
+| :-: | :--- | :--- | :--- |
+| 1 | **`mayura:v1` + Pro tags** | `<happy> You came back! [LAUGH]` turned into Telugu words: **`"లెస్ దాన్ హ్యాపీ గ్రేటర్ దాన్ ... లాఫ్"`** | Split tags out *before* calling Mayura, translate spoken chunks only, re-stitch English tags verbatim, and heal `=,happy>` glitches. |
+| 2 | **Cross-model tag leakage** | `<shout>`, `</sad>`, `(shouting)`, and `*laughs*` were literally read aloud on models that didn't support them. | Per-model tag adapter: 12 official tags on `v4-pro`, `<angle>` → `[bracket]` on `eleven_v3`, full strip on Flash/v3, stage-direction strip everywhere. |
+| 3 | **Flash-only voices on Pro** | 39 Dec 2026 Odia/Telugu/Kannada/Tamil/Malayalam voices return `400` on `bulbul:v4-pro`. | Mapped all **126 slots** in `voices.json` to SDK-verified IDs + auto retry fallback (`aparna_en_companion` / `shubh_en_narration_gentle`). |
+| 4 | **`eleven_flash_v2_5` Telugu `400`** | Calling `eleven_flash_v2_5` on Telugu threw `unsupported_language` (`hi`, `ta`, `en` only). | Added `_model_supports_language()` pre-selection guard + fallback routing so non-covered languages never fail. |
+| 5 | **Refine wiping custom tags** | Telling the LLM to "remove unsupported tags" deleted `[LAUGH--LOW]` and `<happy-high>` during Refine. | Split every exact tag out *before* calling Sarvam 105B (and in the local fallback), re-inserting all user tags byte-for-byte verbatim. |
+| 6 | **Robotic default TTS** | Default `22050 Hz` + `enable_preprocessing=False` + choppy `...` flattened voices. | Switched defaults to `48 kHz`, `enable_preprocessing=True`, `temperature=0.65`, and clean punctuation. |
+| 7 | **Prompt mood mismatch** | LLM dropped `[SIGH]` into cheerful CTAs and skipped spaces (`<happy>Voxona`). | Added mood-matched recipes (`_VOXONA_TAG_MOODS`) and automatic tag-spacing normalization. |
 
 ---
 
-## Local Setup & Testing
+## 🛠️ Developer Docs (Expand as Needed)
 
-### 1. Supabase SQL (run in order in SQL Editor)
+<details>
+<summary><strong>🗺️ Frontend Routes (Next.js App Router)</strong></summary>
+
+| Route | Screen | Highlights |
+| :--- | :--- | :--- |
+| `/` | Home | 14-pill `V` splash → rotating textured `VOXONA` wordmark (`1.1×`) → scroll letter-rise & scroll-zoom `Generate free` |
+| `/generate` | Studio | `Single · Bug Hunt · 3 Languages` mode switcher, 11 languages, Female/Male voices, `Low · Med · High` cue picker, collapsible voice controls, inline consent |
+| `/evaluate` | Blind A/B | OS-CSPRNG 50/50 shuffle, UUID audio URLs, no autoplay, 5 mandatory un-defaulted stars, failure tags, private note |
+| `/reveal` | Reveal | Snow-white falling snow + **wipe-to-reveal** model names, gated WAV/MP3 downloads, 1-tap Share result, `+50` credits |
+| `/dashboard` | Results | `V × Sarvam` lockup, **All vs `v4-pro`** overview, top matchup pills, stacked H2H + overall score charts, leaderboard table, clickable pairs, anonymized losses & **Copy report** |
+
+</details>
+
+<details>
+<summary><strong>⚡ API Endpoints (FastAPI)</strong></summary>
+
+- `GET /health` — Server health check
+- `GET /api/health/providers` — Non-secret Sarvam & ElevenLabs connectivity check
+- `GET /api/config` — Public limits, defaults, and enabled Pro tag lists
+- `GET /api/languages` — All 11 supported Indian languages
+- `GET /api/voices?language=<code>` — Expressive Female/Male personas
+- `GET /api/stress-tests?language=<code>` — Curated Bug Hunt stress tests
+- `POST /api/script` — Write (`generate`) or tag-locked polish (`refine`) via `sarvam-105b-conversations`
+- `POST /api/translate` — Tag-preserving colloquial translation via `mayura:v1`
+- `POST /api/generate` — Synthesize custom blind A/B pair (`bulbul:v4-pro` vs random challenger)
+- `POST /api/generate-multilang` — 1 line → 2–3 languages (counts as 1 daily session)
+- `POST /api/multilang-rate` — Save ratings-only 5-star scores for 2–3 languages & rank the best *(kept out of 1v1 model-pair stats)*
+- `POST /api/profile` — Save optional display name, experience level, and consent
+- `GET /api/next?tester_id=<uuid>&language=<code>&voice=<id>` — Pre-generated benchmark pair
+- `POST /api/submit` — Submit blind evaluation, reveal models, unlock download & credits
+- `GET /api/download/{comparison_id}/{left|right}?tester_id=<uuid>` — Evaluation-gated download (`403` before submit)
+- `GET /api/wallet?tester_id=<uuid>` — Credit balance & history
+- `GET /api/dashboard?anchor=&challenger=` — Anonymized pair stats + `overview` (`matchups`, `models_leaderboard`, `total_comparisons`, `total_testers`)
+- `GET /api/bug-report?anchor=&challenger=` — Anonymized Markdown summary of anchor-model losses
+- `GET /api/export` — Full CSV export (`X-Admin-Key` required)
+
+</details>
+
+<details>
+<summary><strong>🚀 Local Setup & Deployment</strong></summary>
+
+**1. Supabase SQL (run in order in SQL Editor)**
 1. `backend/schema.sql`
 2. `backend/002_voices.sql`
 3. `backend/003_eval_download_credits.sql`
 
-### 2. Backend (FastAPI)
+**2. Backend (FastAPI)**
 ```bash
 cd backend
-cp .env.example .env   # add your keys (never commit .env)
+cp .env.example .env   # add keys locally — never commit .env
 pip install -r requirements.txt
 uvicorn app.main:app --reload
 pytest -v tests/test_api.py
 ```
 
-Optional benchmark pre-generation (uses `bulbul:v4-flash` + `bulbul:v3` at 48 kHz with preprocessing):
-```bash
-cd backend
-python -m scripts.generate --one-voice
-python -m scripts.generate --langs hi,te
-```
-
-### 3. Frontend (Next.js App Router)
+**3. Frontend (Next.js App Router)**
 ```bash
 cd frontend
 cp .env.example .env.local   # NEXT_PUBLIC_API_URL=https://voxona.onrender.com
@@ -111,68 +236,63 @@ npm run dev
 npm run build
 ```
 
----
+**4. Cloud Hosting**
+- **Render (Backend):** Root `backend` · Build `pip install -r requirements.txt` · Start `uvicorn app.main:app --host 0.0.0.0 --port $PORT` · Health `/health`
+- **Vercel (Frontend):** Root `frontend` · Framework `Next.js` · Env `NEXT_PUBLIC_API_URL=https://voxona.onrender.com`
 
-## Environment Variables (`backend/.env` / Render)
+</details>
+
+<details>
+<summary><strong>🔑 Environment Variables (<code>backend/.env</code> / Render)</strong></summary>
 
 | Variable | Required | Default / Notes |
-| --- | --- | --- |
-| `SARVAM_API_KEY` | Yes (live features) | Sarvam Indus API key (Bulbul, 105B, Mayura) |
+| :--- | :---: | :--- |
+| `SARVAM_API_KEY` | Yes | Sarvam API key (Bulbul, 105B, Mayura) |
 | `SUPABASE_URL` | Yes | Supabase project URL |
-| `SUPABASE_SERVICE_KEY` | Yes | Supabase `service_role` / secret key (never exposed to browser) |
+| `SUPABASE_SERVICE_KEY` | Yes | Server-only `service_role` / secret key |
 | `ALLOWED_ORIGINS` | Yes | Comma-separated origins, no trailing slash |
-| `ADMIN_KEY` | For `/api/export` | Secret matched via `X-Admin-Key` |
-| `MODEL_A` | No | `bulbul:v4-pro` (anchor — included in every comparison) |
-| `MODEL_B` | No | `bulbul:v4-flash` (default challenger alongside `bulbul:v3`) |
-| `CHALLENGER_MODELS` | No | Optional comma-separated challenger pool (e.g. `bulbul:v3,bulbul:v4-pro`) |
-| `ELEVENLABS_API_KEY` | No | Optional; enables `eleven_v3` & `eleven_flash_v2_5` as random challengers |
+| `ADMIN_KEY` | For `/api/export` | Secret sent via `X-Admin-Key` header |
+| `MODEL_A` / `MODEL_B` | No | `bulbul:v4-pro` / `bulbul:v4-flash` |
+| `CHALLENGER_MODELS` | No | Optional comma-separated challenger pool |
+| `ELEVENLABS_API_KEY` | No | Optional; enables `eleven_v3` & `eleven_flash_v2_5` |
 | `ELEVENLABS_MODELS` | No | `eleven_v3,eleven_flash_v2_5` |
-| `ELEVENLABS_VOICE_FEMALE` / `ELEVENLABS_VOICE_MALE` | No | Optional voice ID overrides (otherwise auto-fetched from `GET /v1/voices`) |
-| `SCRIPT_MODEL` | No | `sarvam-105b-conversations` |
-| `TRANSLATE_MODEL` | No | `mayura:v1` |
-| `TTS_SAMPLE_RATE` | No | `48000` (REST supports 8–48 kHz) |
+| `ELEVENLABS_VOICE_FEMALE` / `ELEVENLABS_VOICE_MALE` | No | Optional voice ID overrides |
+| `SCRIPT_MODEL` / `TRANSLATE_MODEL` | No | `sarvam-105b-conversations` / `mayura:v1` |
+| `TTS_SAMPLE_RATE` | No | `48000` Hz |
 | `TTS_ENABLE_PREPROCESSING` | No | `true` |
-| `TTS_TEMPERATURE` | No | `0.65` |
-| `TTS_PACE` / `TTS_PITCH` / `TTS_LOUDNESS` | No | `1.0` / `0.0` / `1.0` |
+| `TTS_TEMPERATURE` / `TTS_PACE` / `TTS_PITCH` / `TTS_LOUDNESS` | No | `0.65` / `1.0` / `0.0` / `1.0` |
 | `MAX_GEN_CHARS` | No | `500` (matches `bulbul:v4-pro` limit) |
-| `USER_DAILY_GEN_LIMIT` | No | `10` pairs/user/24h |
-| `GLOBAL_DAILY_GEN_LIMIT` | No | `200` pairs/24h |
-| `CREDITS_PER_EVAL` | No | `50` (illustrative credit ledger) |
+| `USER_DAILY_GEN_LIMIT` / `GLOBAL_DAILY_GEN_LIMIT` | No | `10` / `200` per 24h |
+| `CREDITS_PER_EVAL` | No | `50` (illustrative ledger) |
 | `ALLOW_DOWNLOAD_MODELS` | No | Optional comma-separated download allowlist |
+
+</details>
 
 ---
 
-## Deployment
+## 🔒 Privacy, Honesty & Credits
 
-- **Render (Backend):** Root Directory `backend`, Build `pip install -r requirements.txt`, Start `uvicorn app.main:app --host 0.0.0.0 --port $PORT`, Health `/health`. *(Works on Free tier; expect ~30–50 s cold start after 15 min idle.)*
-- **Vercel (Frontend):** Root Directory `frontend`, Framework Next.js, Env `NEXT_PUBLIC_API_URL=https://voxona.onrender.com`.
+- **Zero blind-test leakage:** UUID audio filenames, OS-CSPRNG 50/50 A/B shuffle (`secrets.SystemRandom`), hidden labels until submit.
+- **No fake numbers:** Live dashboard counts real ratings only, marks `< 30` comparisons *preliminary*, and never mixes model pairs or 3-language sessions into 1v1 win rates.
+- **Anonymized public API:** `/api/dashboard` and `/api/bug-report` strip `tester_id` and private `note`; `/api/export` requires `X-Admin-Key`.
+- **ElevenLabs free tier:** Optional ElevenLabs audio is strictly for personal/non-commercial evaluation with attribution.
 
-## `bulbul:v4-pro` Integration (Live Anchor)
+---
 
-`bulbul:v4-pro` is live in production and set as the **anchor in every new comparison**:
-1. **SDK pinned:** `sarvamai==0.1.54a1` in `backend/requirements.txt` with `timeout=90` (Pro can take `>60s`).
-2. **Default pair pool:** `bulbul:v4-pro` (anchor) vs random challenger from `bulbul:v4-flash`, `bulbul:v3` (+ `eleven_v3`, `eleven_flash_v2_5` when `ELEVENLABS_API_KEY` is set).
-3. **Strict 12 official tags:** only English `<happy>`, `<sad>`, `<angry>`, `<fear>`, `<confused>`, `<lust>`, `<whisper>`, `<shout>` (optional closing `</sad>`) and `[LAUGH]`, `[CRY]`, `[SIGH]`, `[COUGH]` (never closed) are passed to Pro; stage directions like `(shouting)` / `*laughs*` and unknown tags are stripped so **no model speaks tag names aloud**.
-4. **Pro-safe voices + fallback:** `backend/voices.json` maps all **126 speaker slots** to SDK-verified IDs (and retries once with `aparna_en_companion` / `shubh_en_narration_gentle` if Pro rejects a Flash-only speaker with `400`).
-5. **Diagnostics:** logs `request_id` and `warnings` returned by Pro; exposes non-secret `GET /api/health/providers`; surfaces `422` cleanly if Pro is not yet enabled on an API key.
-6. If beta terms restrict public downloads of `v4-pro`, set `ALLOW_DOWNLOAD_MODELS=bulbul:v4-flash,bulbul:v3`.
+<div align="center">
 
-## Privacy, Integrity & Licensing
+<p>
+  <a href="https://voxona-five.vercel.app/generate">
+    <img src="https://img.shields.io/badge/✨_Try_Voxona_Now-C2410C?style=for-the-badge" alt="Try Voxona Now" />
+  </a>
+  <a href="https://voxona-five.vercel.app/dashboard">
+    <img src="https://img.shields.io/badge/📊_View_Live_Dashboard-181715?style=for-the-badge" alt="View Live Dashboard" />
+  </a>
+  <a href="https://github.com/Surya-git-enf/voxona/stargazers">
+    <img src="https://img.shields.io/badge/⭐_Star_on_GitHub-F59E0B?style=for-the-badge&logo=github&logoColor=white" alt="Star on GitHub" />
+  </a>
+</p>
 
-- **Zero model bias before submit:** audio URLs use random UUID filenames, A/B placement uses OS-CSPRNG 50/50 shuffle (`secrets.SystemRandom`), and labels stay hidden until evaluation submit.
-- **No fabricated stats:** dashboard shows real comparisons only, flags `< 30` comparisons as *preliminary*, and never mixes different model pairs.
-- **ElevenLabs free tier:** clips from ElevenLabs free plan are for personal/non-commercial evaluation with attribution required.
-- **Anonymized public API:** `/api/dashboard` omits `tester_id` and private `note`; `/api/export` requires `X-Admin-Key`.
+<p><sub>Built with ❤️ for the <strong>Sarvam AI Year-End Hackathon 2026</strong> · Voxona × Sarvam AI</sub></p>
 
-## Real Beta Findings & Bug Reports
-
-| # | Area | What we caught in real testing | How Voxona fixed it |
-| --- | --- | --- | --- |
-| 1 | **`mayura:v1` + Pro tags** | Sending `<happy> You came back! [LAUGH]` to `mayura:v1` literally translated tags to Telugu words: **`"లెస్ దాన్ హ్యాపీ గ్రేటర్ దాన్ ... లాఫ్"`** (*"less than happy greater than ... laugh"*), breaking `bulbul:v4-pro`. | Split tags out before calling `mayura:v1` (`_split_tags_and_text`), translate spoken chunks only, re-stitch exact English tags verbatim, and heal corrupted `=,happy>` patterns. |
-| 2 | **Cross-model tag leakage** | Passing `<shout>` / `</sad>` to `eleven_v3` or `(shouting)` / `*laughs*` to any model caused models to literally speak `"shouting"` out loud. | Per-model tag adapter: strict 12 tags on `bulbul:v4-pro`, `<angle>` → `[bracket]` conversion + discrete Natural `stability=0.5` on `eleven_v3`, full stripping on Flash/v3, and stage-direction stripping everywhere. |
-| 3 | **Flash-only voices on Pro** | 39 Dec 2026 Odia/Telugu/Kannada/Tamil/Malayalam voices work on Flash only and return `400` on `bulbul:v4-pro`. | Mapped `bulbul:v4-pro` slots in `voices.json` to SDK-verified Pro voices + automatic single retry fallback (`aparna_en_companion` / `shubh_en_narration_gentle`). |
-| 4 | **Robotic default TTS** | Omitting `enable_preprocessing` (default `False`) and `speech_sample_rate` (default `22050 Hz` vs `48000 Hz`), plus choppy ellipses, made voices sound flat/robotic. | Defaulted to `48 kHz` + `enable_preprocessing=True` + `temperature=0.65`, clean punctuation, and warm conversational personas. |
-| 5 | **Prompt tag mood mismatch** | `sarvam-105b-conversations` repeatedly inserted `[SIGH]` right before upbeat CTAs and stripped tags when `refine` rules contradicted tag rules. | Added mood-matched recipes (`_VOXONA_TAG_MOODS`), explicit `PRESERVE` instructions for `refine`, and automatic space normalization (`<happy>Voxona` → `<happy> Voxona`). |
-
-- **Audio dataset:** *53 curated prompts (including 11 crisp ≤15 s Voxona prompts across all 11 languages), 42 verified voices (126 model mappings).*
-- **Live dashboard & loss examples:** https://voxona-five.vercel.app/dashboard (auto-opens the highest-count `bulbul:v4-pro` pair; keeps all historical pairs separate).
+</div>
