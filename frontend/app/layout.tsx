@@ -54,12 +54,12 @@ export const metadata: Metadata = {
     description: OG_DESCRIPTION,
     images: [
       {
-        url: "/og-image.jpg",
-        secureUrl: `${SITE_URL}/og-image.jpg`,
+        url: `${SITE_URL}/og-landscape.jpg`,
+        secureUrl: `${SITE_URL}/og-landscape.jpg`,
         width: 1200,
         height: 630,
         type: "image/jpeg",
-        alt: "Voxona — An AI Voice Lab",
+        alt: "Voxona — AI voice lab for Sarvam AI",
       },
     ],
   },
@@ -69,8 +69,10 @@ export const metadata: Metadata = {
     description: OG_DESCRIPTION,
     images: [
       {
-        url: "/og-image.jpg",
-        alt: "Voxona — An AI Voice Lab",
+        url: `${SITE_URL}/og-landscape.jpg`,
+        width: 1200,
+        height: 630,
+        alt: "Voxona — AI voice lab for Sarvam AI",
       },
     ],
   },
