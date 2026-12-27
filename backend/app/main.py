@@ -8,9 +8,11 @@ import re
 import secrets
 import threading
 import time
+import unicodedata
 import uuid
 from collections import Counter, defaultdict, deque
 from datetime import datetime, timedelta, timezone
+from difflib import SequenceMatcher
 from typing import Literal
 from uuid import UUID
 
@@ -30,6 +32,7 @@ from .db import (
     MAX_GEN_CHARS,
     MODELS,
     SCRIPT_MODEL,
+    STT_MODEL,
     SUPABASE_URL,
     TRANSLATE_MODEL,
     TTS_ENABLE_PREPROCESSING,
@@ -1415,6 +1418,234 @@ def rate_multilang(req: MultiLangRateRequest, request: Request):
         "best_language": best_language,
         "ranking": ranking,
         "download_unlocked": True,
+    }
+
+
+MAX_STT_AUDIO_BYTES = 5 * 1024 * 1024  # 5 MB safety cap (<= 30s REST limit)
+
+_MIME_TO_EXT = {
+    "audio/webm": "webm",
+    "audio/mp4": "mp4",
+    "audio/x-m4a": "m4a",
+    "audio/m4a": "m4a",
+    "audio/wav": "wav",
+    "audio/x-wav": "wav",
+    "audio/wave": "wav",
+    "audio/mpeg": "mp3",
+    "audio/mp3": "mp3",
+    "audio/ogg": "ogg",
+    "audio/opus": "opus",
+    "audio/flac": "flac",
+}
+
+
+def _plain_spoken_reference(text: str) -> str:
+    """Remove emotion/sound tags and stage directions to get actual spoken reference text."""
+    base = _STAGE_DIRECTION_PATTERN.sub(" ", _heal_corrupted_tags(text or ""))
+    base = _TAG_PATTERN.sub(" ", base)
+    return re.sub(r"\s{2,}", " ", base).strip()
+
+
+def _normalize_for_accuracy(text: str) -> str:
+    s = unicodedata.normalize("NFC", text or "").lower()
+    # Keep letters/marks/numbers from all Indic & Latin scripts plus spaces
+    cleaned_chars = [
+        ch
+        if unicodedata.category(ch)[0] in ("L", "M", "N") or ch.isspace()
+        else " "
+        for ch in s
+    ]
+    return re.sub(r"\s+", " ", "".join(cleaned_chars)).strip()
+
+
+def _word_edit_distance(ref_words: list[str], hyp_words: list[str]) -> int:
+    if not ref_words:
+        return len(hyp_words)
+    if not hyp_words:
+        return len(ref_words)
+    prev = list(range(len(hyp_words) + 1))
+    for i, rw in enumerate(ref_words, start=1):
+        curr = [i]
+        for j, hw in enumerate(hyp_words, start=1):
+            cost = 0 if rw == hw else 1
+            curr.append(min(prev[j] + 1, curr[j - 1] + 1, prev[j - 1] + cost))
+        prev = curr
+    return prev[-1]
+
+
+def _compute_word_accuracy(reference: str, transcript: str) -> dict:
+    """Compute transparent WER-based word accuracy + character similarity (0-100%)."""
+    ref_norm = _normalize_for_accuracy(reference)
+    hyp_norm = _normalize_for_accuracy(transcript)
+    if not ref_norm:
+        return {"accuracy": 0.0, "word_accuracy": 0.0, "similarity": 0.0}
+    if not hyp_norm:
+        return {"accuracy": 0.0, "word_accuracy": 0.0, "similarity": 0.0}
+    ref_words = ref_norm.split()
+    hyp_words = hyp_norm.split()
+    dist = _word_edit_distance(ref_words, hyp_words)
+    word_acc = max(0.0, 1.0 - (dist / max(len(ref_words), 1))) * 100.0
+    sim = SequenceMatcher(None, ref_norm, hyp_norm).ratio() * 100.0
+    blended = round((0.5 * word_acc) + (0.5 * sim), 1)
+    return {
+        "accuracy": blended,
+        "word_accuracy": round(word_acc, 1),
+        "similarity": round(sim, 1),
+    }
+
+
+def _guess_audio_mime(url: str) -> tuple[str, str]:
+    low = (url or "").lower().split("?", 1)[0]
+    if low.endswith(".mp3"):
+        return "audio/mpeg", "clip.mp3"
+    if low.endswith(".ogg") or low.endswith(".opus"):
+        return "audio/ogg", "clip.ogg"
+    if low.endswith(".mp4") or low.endswith(".m4a"):
+        return "audio/mp4", "clip.mp4"
+    return "audio/wav", "clip.wav"
+
+
+class TranscribeRequest(BaseModel):
+    audio_base64: str = Field(min_length=16, max_length=7_500_000)
+    mime_type: str = Field(default="audio/webm", max_length=80)
+    language: str = Field(default="auto", max_length=12)
+
+
+@app.post("/api/transcribe")
+def transcribe_audio(req: TranscribeRequest, request: Request):
+    """Mic-to-Script via Sarvam Saaras v4 (codemix mode across all 11 Indian languages)."""
+    check_rate_limit(f"stt:{client_ip(request)}", 15)
+    sarvam = get_sarvam_client()
+    if sarvam is None:
+        raise HTTPException(503, "Voice input is not available right now.")
+
+    raw_b64 = req.audio_base64.strip()
+    if "," in raw_b64 and raw_b64.startswith("data:"):
+        raw_b64 = raw_b64.split(",", 1)[1]
+    try:
+        audio_bytes = base64.b64decode(raw_b64, validate=False)
+    except Exception as e:
+        raise HTTPException(400, "Could not decode recorded audio.") from e
+
+    if len(audio_bytes) < 256:
+        raise HTTPException(400, "Recording was too short — please speak for a second or two.")
+    if len(audio_bytes) > MAX_STT_AUDIO_BYTES:
+        raise HTTPException(413, "Recording is too large (keep it under 25 seconds).")
+
+    clean_mime = req.mime_type.split(";", 1)[0].strip().lower()
+    if clean_mime not in _MIME_TO_EXT:
+        clean_mime = "audio/webm"
+    filename = f"mic.{_MIME_TO_EXT[clean_mime]}"
+
+    lang_raw = (req.language or "auto").strip().lower()
+    valid_codes = {l["code"] for l in LANGUAGES}
+    lang_code = f"{lang_raw}-IN" if lang_raw in valid_codes else "unknown"
+
+    try:
+        resp = sarvam.speech_to_text.transcribe(
+            file=(filename, audio_bytes, clean_mime),
+            model=STT_MODEL,
+            mode="codemix",
+            language_code=lang_code,
+            request_options={"timeout_in_seconds": 30},
+        )
+    except Exception as e:
+        raise HTTPException(502, f"Couldn't transcribe right now: {e}") from e
+
+    transcript = (getattr(resp, "transcript", None) or "").strip()
+    if not transcript:
+        raise HTTPException(422, "No speech detected — try speaking a little closer to the mic.")
+
+    detected_full = getattr(resp, "language_code", None) or lang_code
+    detected_short = detected_full.split("-", 1)[0] if isinstance(detected_full, str) and "-" in detected_full else None
+    return {
+        "transcript": transcript,
+        "language_code": detected_short if detected_short in valid_codes else None,
+        "language_probability": getattr(resp, "language_probability", None),
+        "model": STT_MODEL,
+    }
+
+
+class CheckAccuracyRequest(BaseModel):
+    comparison_id: UUID
+    tester_id: UUID
+
+
+@app.post("/api/check-accuracy")
+def check_pronunciation_accuracy(req: CheckAccuracyRequest, request: Request):
+    """Post-submit round-trip pronunciation check using Sarvam Saaras v4 on both Voice A and B."""
+    check_rate_limit(f"acc:{client_ip(request)}", 15)
+    res = (
+        db.table("comparisons")
+        .select("*, prompts(language, category, text)")
+        .eq("id", str(req.comparison_id))
+        .limit(1)
+        .execute()
+    )
+    if not res.data:
+        raise HTTPException(404, "Comparison not found.")
+    row = res.data[0]
+    if str(row.get("tester_id")) != str(req.tester_id) or not row.get("submitted_at"):
+        raise HTTPException(403, "Submit your blind evaluation before checking accuracy.")
+
+    meta = prompt_meta(row)
+    reference = _plain_spoken_reference(meta.get("text", ""))
+    if not reference:
+        raise HTTPException(400, "No reference text available for this comparison.")
+
+    left_url = row.get("left_url")
+    right_url = row.get("right_url")
+    if not left_url or not right_url:
+        raise HTTPException(404, "Audio clips unavailable for accuracy check.")
+
+    sarvam = get_sarvam_client()
+    if sarvam is None:
+        raise HTTPException(503, "Pronunciation check is not available right now.")
+
+    lang_raw = (meta.get("language") or "unknown").strip().lower()
+    valid_codes = {l["code"] for l in LANGUAGES}
+    lang_code = f"{lang_raw}-IN" if lang_raw in valid_codes else "unknown"
+
+    def _eval_side(url: str, model_name: str) -> dict:
+        audio_resp = httpx.get(url, timeout=20.0)
+        if audio_resp.status_code != 200 or not audio_resp.content:
+            raise RuntimeError(f"Could not fetch clip for {model_name}")
+        mime, fname = _guess_audio_mime(url)
+        stt_resp = sarvam.speech_to_text.transcribe(
+            file=(fname, audio_resp.content, mime),
+            model=STT_MODEL,
+            mode="transcribe",
+            language_code=lang_code,
+            request_options={"timeout_in_seconds": 30},
+        )
+        heard = (getattr(stt_resp, "transcript", None) or "").strip()
+        scores = _compute_word_accuracy(reference, heard)
+        return {
+            "model": model_name,
+            "transcript": heard,
+            **scores,
+        }
+
+    try:
+        left_res = _eval_side(left_url, row["left_model"])
+        right_res = _eval_side(right_url, row["right_model"])
+    except Exception as e:
+        raise HTTPException(502, f"Couldn't check pronunciation right now: {e}") from e
+
+    if left_res["accuracy"] > right_res["accuracy"]:
+        more_accurate = "left"
+    elif right_res["accuracy"] > left_res["accuracy"]:
+        more_accurate = "right"
+    else:
+        more_accurate = "tie"
+
+    return {
+        "reference": reference,
+        "language": lang_raw,
+        "stt_model": STT_MODEL,
+        "left": left_res,
+        "right": right_res,
+        "more_accurate": more_accurate,
     }
 
 

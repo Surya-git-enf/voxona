@@ -15,6 +15,7 @@ export type ActivePairSession = {
 };
 
 export type ActiveRevealSession = {
+  comparisonId?: string;
   reveal: SubmitResponse;
   leftUrl: string;
   rightUrl: string;

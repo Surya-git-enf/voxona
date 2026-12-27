@@ -173,6 +173,51 @@ export function submitMultiLangRatings(payload: {
   });
 }
 
+export type TranscribeResponse = {
+  transcript: string;
+  language_code: string | null;
+  language_probability: number | null;
+  model: string;
+};
+
+export function transcribeAudio(payload: {
+  audio_base64: string;
+  mime_type: string;
+  language?: string;
+}): Promise<TranscribeResponse> {
+  return request<TranscribeResponse>("/api/transcribe", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export type AccuracySide = {
+  model: string;
+  transcript: string;
+  accuracy: number;
+  word_accuracy: number;
+  similarity: number;
+};
+
+export type AccuracyCheckResponse = {
+  reference: string;
+  language: string;
+  stt_model: string;
+  left: AccuracySide;
+  right: AccuracySide;
+  more_accurate: "left" | "right" | "tie";
+};
+
+export function checkPronunciationAccuracy(payload: {
+  comparison_id: string;
+  tester_id: string;
+}): Promise<AccuracyCheckResponse> {
+  return request<AccuracyCheckResponse>("/api/check-accuracy", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
 export function fetchBugReport(
   anchor?: string,
   challenger?: string

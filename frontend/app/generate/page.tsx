@@ -18,6 +18,7 @@ import {
 } from "lucide-react";
 import { AppHeader } from "@/components/AppHeader";
 import { MultiLangPanel } from "@/components/MultiLangPanel";
+import { VoiceMicButton } from "@/components/VoiceMicButton";
 import {
   fetchLanguages,
   fetchNextBenchmark,
@@ -705,19 +706,36 @@ export default function GeneratePage() {
                 </div>
               </div>
 
-              <textarea
-                ref={textareaRef}
-                id="custom-script"
-                rows={4}
-                maxLength={MAX_CHARS}
-                value={customText}
-                onChange={(e) => {
-                  setCustomText(e.target.value);
-                  if (scriptModelLabel) setScriptModelLabel(null);
-                }}
-                placeholder={`Write in native ${currentLang?.name || ""} script, or tap Try sample for a short Voxona line…`}
-                className="w-full resize-none rounded-xl border border-[var(--border)] bg-[var(--bg)] p-3.5 text-base text-[var(--ink)] placeholder:text-[var(--ink-soft)] leading-relaxed"
-              />
+              <div className="relative">
+                <textarea
+                  ref={textareaRef}
+                  id="custom-script"
+                  rows={4}
+                  maxLength={MAX_CHARS}
+                  value={customText}
+                  onChange={(e) => {
+                    setCustomText(e.target.value);
+                    if (scriptModelLabel) setScriptModelLabel(null);
+                  }}
+                  placeholder={`Write in ${currentLang?.name || "your language"} or tap the blue mic to speak…`}
+                  className="w-full resize-none rounded-xl border border-[var(--border)] bg-[var(--bg)] p-3.5 pr-14 text-base text-[var(--ink)] placeholder:text-[var(--ink-soft)] leading-relaxed"
+                />
+                <VoiceMicButton
+                  id="single-mic-btn"
+                  language={language}
+                  onTranscript={(transcript) => {
+                    setError(null);
+                    setCustomText((prev) => {
+                      const base = prev.trim();
+                      const next = base ? `${base} ${transcript}` : transcript;
+                      return next.slice(0, MAX_CHARS);
+                    });
+                    setScriptModelLabel("Transcribed from your voice");
+                  }}
+                  onError={(msg) => setError(msg)}
+                  className="absolute top-2.5 right-2.5"
+                />
+              </div>
 
               {proTagsEnabled && (proEmotionTags.length > 0 || proSoundTags.length > 0) && (
                 <div className="space-y-1.5" aria-label="Tone and reaction cues">

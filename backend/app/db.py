@@ -44,6 +44,7 @@ def is_elevenlabs_model(model: str) -> bool:
 # Sarvam LLM tuned for fast, colloquial spoken Indic dialogue (no reasoning overhead)
 SCRIPT_MODEL = os.getenv("SCRIPT_MODEL", "sarvam-105b-conversations")
 TRANSLATE_MODEL = os.getenv("TRANSLATE_MODEL", "mayura:v1")
+STT_MODEL = os.getenv("STT_MODEL", "saaras:v4")
 USES_PRO_TAGS = ANCHOR_MODEL == "bulbul:v4-pro" or "bulbul:v4-pro" in CHALLENGER_MODELS
 
 # Studio-quality TTS defaults (per Sarvam Bulbul best practices — REST supports up to 48kHz)

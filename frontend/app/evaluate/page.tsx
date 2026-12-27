@@ -135,6 +135,7 @@ export default function EvaluatePage() {
       });
       setHasCompletedEval();
       saveActiveReveal({
+        comparisonId: session.comparisonId,
         reveal: res,
         leftUrl: session.leftUrl,
         rightUrl: session.rightUrl,

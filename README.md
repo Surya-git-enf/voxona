@@ -25,10 +25,10 @@
 </p>
 
 <p>
-  <img src="https://img.shields.io/badge/Sarvam_AI-Bulbul_v4_Pro_Live-EA580C?style=flat-square" alt="Bulbul v4 Pro Live" />
+  <img src="https://img.shields.io/badge/Sarvam_AI-4_Products_Live-EA580C?style=flat-square" alt="4 Sarvam Products Live" />
   <img src="https://img.shields.io/badge/Languages-11_Indian_Langs-181715?style=flat-square" alt="11 Languages" />
   <img src="https://img.shields.io/badge/Voices-42_Verified_(126_Mappings)-6D28D9?style=flat-square" alt="42 Voices" />
-  <img src="https://img.shields.io/badge/Tests-17%2F17_Passing-15803D?style=flat-square" alt="17/17 Tests" />
+  <img src="https://img.shields.io/badge/Tests-18%2F18_Passing-15803D?style=flat-square" alt="18/18 Tests" />
   <img src="https://img.shields.io/badge/Track-Beta_Testers_2026-B45309?style=flat-square" alt="Beta Testers Track" />
 </p>
 
@@ -101,13 +101,14 @@ Pick a level chip right above the script box or type your own — e.g. **`<happy
 
 ---
 
-## 🧠 3 Sarvam AI Products — All Live in Production
+## 🧠 4 Sarvam AI Products — All Live in Production
 
 | # | Sarvam Product | Model ID | Role in Voxona |
 | :-: | :--- | :--- | :--- |
 | 1 | **Bulbul TTS** | `bulbul:v4-pro` *(anchor)*<br/>`bulbul:v4-flash` · `bulbul:v3` | `sarvamai==0.1.54a1`, `timeout=90`, 12 official tags, 48 kHz studio speech, 42 verified voices (126 mappings), `request_id` & `warnings` logging, auto `400` speaker fallback. |
-| 2 | **Sarvam 105B** | `sarvam-105b-conversations` | Powers `POST /api/script` for crisp ≤15 s voice-over scripts with mood-matched tags and **exact-tag-preserving Refine**. |
-| 3 | **Mayura Translate** | `mayura:v1` | Powers `POST /api/translate` & `POST /api/generate-multilang` (`modern-colloquial`, native spoken script, gender agreement) with **zero tag corruption**. |
+| 2 | **Saaras STT** | `saaras:v4` | Powers **Mic-to-Script** (`POST /api/transcribe`, `codemix` mode) AND post-submit **Pronunciation Match %** (`POST /api/check-accuracy`, round-trip WER + similarity). |
+| 3 | **Sarvam 105B** | `sarvam-105b-conversations` | Powers `POST /api/script` for crisp ≤15 s voice-over scripts with mood-matched tags and **exact-tag-preserving Refine**. |
+| 4 | **Mayura Translate** | `mayura:v1` | Powers `POST /api/translate` & `POST /api/generate-multilang` (`modern-colloquial`, native spoken script, gender agreement) with **zero tag corruption**. |
 
 > **🌍 All 11 Languages Supported:** `Hindi` · `Telugu` · `Tamil` · `Kannada` · `Malayalam` · `Bengali` · `Gujarati` · `Marathi` · `Punjabi` · `Odia` · `English (India)`
 

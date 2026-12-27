@@ -9,25 +9,57 @@ import {
   CheckCircle2,
   Coins,
   Download,
+  Loader2,
   Share2,
+  ShieldCheck,
   Sparkles,
 } from "lucide-react";
 import { AppHeader } from "@/components/AppHeader";
 import { AudioPlayerCard } from "@/components/AudioPlayerCard";
 import { SnowOverlay } from "@/components/SnowOverlay";
 import { SnowScratchReveal } from "@/components/SnowScratchReveal";
-import { resolveDownloadUrl } from "@/lib/api";
+import {
+  checkPronunciationAccuracy,
+  resolveDownloadUrl,
+  type AccuracyCheckResponse,
+} from "@/lib/api";
 import { loadActiveReveal, type ActiveRevealSession } from "@/lib/session";
+import { getOrCreateTesterId } from "@/lib/tester";
 
 export default function RevealPage() {
   const [data, setData] = useState<ActiveRevealSession | null>(null);
   const [hydrated, setHydrated] = useState(false);
   const [activeAudio, setActiveAudio] = useState("");
   const [copied, setCopied] = useState(false);
+  const [accuracy, setAccuracy] = useState<AccuracyCheckResponse | null>(null);
+  const [accuracyLoading, setAccuracyLoading] = useState(false);
 
   useEffect(() => {
-    setData(loadActiveReveal());
+    const loaded = loadActiveReveal();
+    setData(loaded);
     setHydrated(true);
+
+    const testerId = getOrCreateTesterId();
+    if (loaded?.comparisonId && testerId) {
+      let cancelled = false;
+      setAccuracyLoading(true);
+      checkPronunciationAccuracy({
+        comparison_id: loaded.comparisonId,
+        tester_id: testerId,
+      })
+        .then((res) => {
+          if (!cancelled) setAccuracy(res);
+        })
+        .catch(() => {
+          // Silently skip if older clip or STT unavailable — never block downloads
+        })
+        .finally(() => {
+          if (!cancelled) setAccuracyLoading(false);
+        });
+      return () => {
+        cancelled = true;
+      };
+    }
   }, []);
 
   async function handleShare() {
@@ -202,6 +234,68 @@ export default function RevealPage() {
                   </div>
                 ))}
               </div>
+
+              {(accuracyLoading || accuracy) && (
+                <div
+                  id="reveal-accuracy-card"
+                  className="rounded-2xl border border-[var(--border)] bg-[var(--surface)]/95 backdrop-blur-[2px] p-4 sm:p-5 space-y-3"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-[var(--ink-soft)]">
+                      <ShieldCheck className="h-4 w-4 text-[#2563EB]" />
+                      Pronunciation match
+                    </div>
+                    {accuracyLoading && (
+                      <span className="inline-flex items-center gap-1.5 text-xs text-[var(--ink-muted)]">
+                        <Loader2 className="h-3.5 w-3.5 animate-spin text-[#2563EB]" />
+                        Checking…
+                      </span>
+                    )}
+                  </div>
+
+                  {accuracy && (
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      {(
+                        [
+                          { side: "left" as const, label: "Voice A", res: accuracy.left },
+                          { side: "right" as const, label: "Voice B", res: accuracy.right },
+                        ]
+                      ).map(({ side, label, res }) => {
+                        const isTop = accuracy.more_accurate === side;
+                        return (
+                          <div
+                            key={side}
+                            className={[
+                              "rounded-xl border p-3 space-y-1.5",
+                              isTop
+                                ? "border-[#2563EB]/40 bg-[#EFF6FF]/60"
+                                : "border-[var(--border)] bg-[var(--bg)]",
+                            ].join(" ")}
+                          >
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="text-xs font-semibold text-[var(--ink)]">
+                                {label}
+                              </span>
+                              <span className="font-mono text-sm font-semibold tabular-nums text-[#2563EB]">
+                                {Math.round(res.accuracy)}%
+                              </span>
+                            </div>
+                            <div className="h-1.5 w-full rounded-full bg-[var(--border)] overflow-hidden">
+                              <div
+                                className="h-full rounded-full bg-[#2563EB] transition-all"
+                                style={{ width: `${Math.max(4, Math.min(100, res.accuracy))}%` }}
+                              />
+                            </div>
+                            <p className="text-[11px] text-[var(--ink-muted)] leading-snug line-clamp-2">
+                              Heard: “{res.transcript || "—"}”
+                            </p>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              )}
 
               <div className="rounded-xl border border-[var(--border)] bg-[var(--surface-muted)]/95 px-4 py-3 text-xs text-[var(--ink-muted)] leading-relaxed space-y-1.5">
                 <p>

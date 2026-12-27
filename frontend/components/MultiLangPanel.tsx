@@ -4,6 +4,7 @@ import { useRef, useState } from "react";
 import { ArrowRight, Check, Download, Globe2, Loader2, Lock, Trophy } from "lucide-react";
 import { AudioPlayerCard } from "@/components/AudioPlayerCard";
 import { RatingControls } from "@/components/RatingControls";
+import { VoiceMicButton } from "@/components/VoiceMicButton";
 import {
   generateMultiLang,
   submitMultiLangRatings,
@@ -231,16 +232,32 @@ export function MultiLangPanel({
               Try example
             </button>
           </div>
-          <textarea
-            ref={textareaRef}
-            id="multilang-text"
-            rows={3}
-            maxLength={MAX_CHARS}
-            value={text}
-            onChange={(e) => setText(e.target.value)}
-            placeholder="Write once in English or any Indian language…"
-            className="w-full resize-none rounded-xl border border-[var(--border)] bg-[var(--bg)] p-3.5 text-base text-[var(--ink)] placeholder:text-[var(--ink-soft)] leading-relaxed"
-          />
+          <div className="relative">
+            <textarea
+              ref={textareaRef}
+              id="multilang-text"
+              rows={3}
+              maxLength={MAX_CHARS}
+              value={text}
+              onChange={(e) => setText(e.target.value)}
+              placeholder="Write or tap the blue mic to speak…"
+              className="w-full resize-none rounded-xl border border-[var(--border)] bg-[var(--bg)] p-3.5 pr-14 text-base text-[var(--ink)] placeholder:text-[var(--ink-soft)] leading-relaxed"
+            />
+            <VoiceMicButton
+              id="ml-mic-btn"
+              language="auto"
+              onTranscript={(transcript) => {
+                setError(null);
+                setText((prev) => {
+                  const base = prev.trim();
+                  const next = base ? `${base} ${transcript}` : transcript;
+                  return next.slice(0, MAX_CHARS);
+                });
+              }}
+              onError={(msg) => setError(msg)}
+              className="absolute top-2.5 right-2.5"
+            />
+          </div>
 
           {proTagsEnabled && (proEmotionTags.length > 0 || proSoundTags.length > 0) && (
             <div className="space-y-1.5">

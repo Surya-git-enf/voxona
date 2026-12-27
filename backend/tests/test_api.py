@@ -1277,6 +1277,95 @@ def test_intensity_tags_and_multilang_ratings(reset_state, monkeypatch):
     assert dash["count"] == 0
 
 
+def test_saaras_transcribe_and_accuracy_check(reset_state, monkeypatch):
+    fake_db, fake_sarvam = reset_state
+    client = TestClient(main_mod.app)
+
+    stt_calls = []
+
+    class FakeSTT:
+        def __init__(self):
+            self.replies = ["Hello friend welcome to Voxona"]
+
+        def transcribe(self, **kwargs):
+            stt_calls.append(kwargs)
+            txt = self.replies.pop(0) if len(self.replies) > 1 else self.replies[0]
+            return SimpleNamespace(
+                transcript=txt,
+                language_code=kwargs.get("language_code", "te-IN"),
+                language_probability=0.98,
+                request_id="req_stt_1",
+            )
+
+    fake_stt = FakeSTT()
+    fake_sarvam.speech_to_text = fake_stt
+
+    # 1. Tiny audio rejected cleanly with 400
+    tiny = base64.b64encode(b"1234" * 5).decode()
+    assert client.post("/api/transcribe", json={"audio_base64": tiny, "mime_type": "audio/webm"}).status_code == 400
+
+    # 2. Valid audio calls saaras:v4 with codemix mode and proper language code
+    audio_b64 = base64.b64encode(b"RIFF" + b"\x00" * 512).decode()
+    tr = client.post(
+        "/api/transcribe",
+        json={"audio_base64": f"data:audio/webm;base64,{audio_b64}", "mime_type": "audio/webm;codecs=opus", "language": "te"},
+    )
+    assert tr.status_code == 200
+    assert tr.json()["transcript"] == "Hello friend welcome to Voxona"
+    assert tr.json()["language_code"] == "te"
+    assert tr.json()["model"] == "saaras:v4"
+    assert stt_calls[-1]["model"] == "saaras:v4"
+    assert stt_calls[-1]["mode"] == "codemix"
+    assert stt_calls[-1]["language_code"] == "te-IN"
+
+    # 3. /api/check-accuracy is locked (403) before evaluation submit
+    tid = str(uuid.uuid4())
+    g = client.post(
+        "/api/generate",
+        json={"tester_id": tid, "language": "en", "voice": "simran-en", "text": "<happy> Hello friend welcome to Voxona!"},
+    )
+    assert g.status_code == 200
+    cid = g.json()["comparison_id"]
+
+    blocked = client.post("/api/check-accuracy", json={"comparison_id": cid, "tester_id": tid})
+    assert blocked.status_code == 403
+
+    # Submit evaluation -> unlocks pronunciation accuracy check
+    sub = client.post(
+        "/api/submit",
+        json={
+            "comparison_id": cid,
+            "tester_id": tid,
+            "preferred": "left",
+            "left": sample_rating(5),
+            "right": sample_rating(3),
+            "left_tags": [],
+            "right_tags": [],
+            "note": "",
+        },
+    )
+    assert sub.status_code == 200
+
+    monkeypatch.setattr(
+        main_mod.httpx,
+        "get",
+        lambda *a, **kw: SimpleNamespace(status_code=200, content=b"RIFF" + b"\x00" * 512),
+    )
+    fake_stt.replies = [
+        "Hello friend welcome to Voxona",  # left: exact match
+        "Hello friend something wrong",    # right: partial match
+    ]
+    acc = client.post("/api/check-accuracy", json={"comparison_id": cid, "tester_id": tid})
+    assert acc.status_code == 200
+    body = acc.json()
+    assert body["stt_model"] == "saaras:v4"
+    assert "<happy>" not in body["reference"]
+    assert body["more_accurate"] == "left"
+    assert body["left"]["accuracy"] == 100.0
+    assert body["right"]["accuracy"] < 80.0
+
+
+
 
 
 
