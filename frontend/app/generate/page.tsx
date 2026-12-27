@@ -134,7 +134,7 @@ export default function GeneratePage() {
           setVoiceError(
             err instanceof Error
               ? err.message
-              : "Could not reach API. Check ALLOWED_ORIGINS on Render."
+              : "Couldn't connect right now. Please try again."
           );
         }
       })
@@ -179,14 +179,10 @@ export default function GeneratePage() {
     try {
       const res = await requestScript({ language, mode: "generate" });
       setCustomText(res.text);
-      setScriptModelLabel(
-        res.model === "sarvam-105b-conversations"
-          ? "Written by Sarvam 105B Conversations"
-          : "Sample script loaded"
-      );
+      setScriptModelLabel("Ready to read");
     } catch {
       setCustomText(SAMPLE_SCRIPTS[language] || SAMPLE_SCRIPTS.hi);
-      setScriptModelLabel("Sample script loaded");
+      setScriptModelLabel("Sample ready");
     } finally {
       setScriptBusy(null);
     }
@@ -203,14 +199,10 @@ export default function GeneratePage() {
     try {
       const res = await requestScript({ language, mode: "refine", text: trimmed });
       setCustomText(res.text);
-      setScriptModelLabel(
-        res.model === "sarvam-105b-conversations"
-          ? "Refined by Sarvam 105B Conversations"
-          : "Refined with natural punctuation"
-      );
+      setScriptModelLabel("Polished for natural speech");
     } catch {
       setCustomText(refineScriptLocally(trimmed, MAX_CHARS));
-      setScriptModelLabel("Refined with natural punctuation");
+      setScriptModelLabel("Polished for natural speech");
     } finally {
       setScriptBusy(null);
     }
@@ -235,9 +227,9 @@ export default function GeneratePage() {
         speaker_gender: gender,
       });
       setCustomText(res.text);
-      setScriptModelLabel(`Translated to ${currentLang?.name || language} by Mayura v1`);
+      setScriptModelLabel(`Translated to ${currentLang?.name || language}`);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Translation failed. Please retry.");
+      setError(err instanceof Error ? err.message : "Couldn't translate right now. Please try again.");
     } finally {
       setScriptBusy(null);
     }
@@ -336,8 +328,8 @@ export default function GeneratePage() {
       if (res.done) {
         setBenchmarkDoneMsg(
           res.total === 0
-            ? `No pre-generated benchmark clips for ${currentVoice?.name || voice} (${currentLang?.name}) yet. Generate your own text above instead!`
-            : `You finished all ${res.total} benchmark prompts for ${currentVoice?.name || voice}. Generate custom text above or switch voice.`
+            ? `No ready-made prompts for ${currentVoice?.name || voice} (${currentLang?.name}) yet. Write your own line above.`
+            : `You've tried all ${res.total} ready-made prompts for ${currentVoice?.name || voice}. Write your own line or pick another voice.`
         );
         return;
       }
@@ -353,7 +345,7 @@ export default function GeneratePage() {
       });
       router.push("/evaluate");
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not load benchmark prompt.");
+      setError(err instanceof Error ? err.message : "Couldn't load a prompt right now. Please try again.");
     } finally {
       setBusy(false);
     }
@@ -437,9 +429,8 @@ export default function GeneratePage() {
               ) : voices.length === 0 ? (
                 <div className="rounded-xl border border-[var(--border)] bg-[var(--surface-muted)] p-3 space-y-1.5">
                   <p className="text-xs text-[var(--ink-muted)]">
-                    Could not load voices from API
-                    {voiceError ? ` (${voiceError})` : ""}. Check{" "}
-                    <span className="font-mono">ALLOWED_ORIGINS</span> on Render and retry.
+                    Couldn&apos;t load voices right now
+                    {voiceError ? ` — ${voiceError}` : ""}. Please try again.
                   </p>
                   <button
                     type="button"
@@ -579,7 +570,7 @@ export default function GeneratePage() {
               />
 
               {proTagsEnabled && (proEmotionTags.length > 0 || proSoundTags.length > 0) && (
-                <div className="space-y-1.5" aria-label="Expression tags">
+                <div className="space-y-1.5" aria-label="Tone and reaction cues">
                   <div className="flex flex-wrap items-center gap-1">
                     {proEmotionTags.map((tag) => (
                       <button
@@ -603,7 +594,7 @@ export default function GeneratePage() {
                     ))}
                   </div>
                   <p className="text-[10px] text-[var(--ink-soft)]">
-                    Expression tags direct expressive takes only · auto-stripped on other models.
+                    Tap to add a tone or reaction cue
                   </p>
                 </div>
               )}
@@ -613,8 +604,8 @@ export default function GeneratePage() {
                   {scriptModelLabel
                     ? scriptModelLabel
                     : dailyLimit
-                      ? `Up to ${dailyLimit} custom pairs/day · Sarvam 105B script writer`
-                      : "Script writer: Sarvam 105B Conversations · tuned for natural speech"}
+                      ? `${dailyLimit} free tries per day`
+                      : "Write naturally for best results"}
                 </span>
                 <span className="font-mono tabular-nums">
                   {customText.length}/{MAX_CHARS}
@@ -856,10 +847,10 @@ export default function GeneratePage() {
           <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface-muted)] px-5 py-4 flex flex-wrap items-center justify-between gap-3">
             <div className="space-y-0.5 min-w-0">
               <div className="text-sm font-semibold text-[var(--ink)]">
-                Or load a benchmark prompt
+                Try a ready-made prompt
               </div>
               <p className="text-xs text-[var(--ink-muted)]">
-                Uses selected language &amp; voice without counting against your daily cap.
+                Uses your selected language and voice. Doesn&apos;t count toward your daily limit.
               </p>
             </div>
             <button
@@ -870,7 +861,7 @@ export default function GeneratePage() {
               className="inline-flex items-center gap-2 rounded-xl border border-[var(--border-strong)] bg-[var(--surface)] px-4 py-2.5 text-xs sm:text-sm font-medium text-[var(--ink)] hover:border-[var(--ink)] disabled:opacity-50 transition-colors cursor-pointer shrink-0"
             >
               <Shuffle className="h-4 w-4" />
-              Load benchmark
+              Surprise me
             </button>
             {benchmarkDoneMsg && (
               <p className="w-full text-xs text-[var(--ink-muted)] pt-1">{benchmarkDoneMsg}</p>

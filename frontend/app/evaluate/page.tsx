@@ -303,9 +303,9 @@ export default function EvaluatePage() {
 
             <div className="space-y-1.5">
               <label htmlFor="eval-note" className="text-xs font-medium text-[var(--ink-muted)]">
-                Private note{" "}
+                Note{" "}
                 <span className="text-[var(--ink-soft)]">
-                  (optional, never shown on public dashboard)
+                  (optional, kept private)
                 </span>
               </label>
               <textarea

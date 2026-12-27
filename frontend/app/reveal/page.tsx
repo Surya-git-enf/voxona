@@ -196,7 +196,7 @@ export default function RevealPage() {
                       </a>
                     ) : (
                       <p className="text-xs text-[var(--ink-soft)] text-center py-2">
-                        Download disabled under model preview terms.
+                        Download unavailable for this take.
                       </p>
                     )}
                   </div>
