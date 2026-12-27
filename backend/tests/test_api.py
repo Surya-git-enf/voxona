@@ -1133,5 +1133,42 @@ def test_bug_hunt_and_multilang(reset_state, monkeypatch):
     ).status_code == 400
 
 
+def test_elevenlabs_flash_language_guard(reset_state, monkeypatch):
+    _, fake_sarvam = reset_state
+    client = TestClient(main_mod.app)
+
+    # eleven_flash_v2_5 only supports hi, ta, en among our 11 languages
+    for lang in ("hi", "ta", "en"):
+        assert main_mod._model_supports_language("eleven_flash_v2_5", lang) is True
+        assert main_mod._model_supports_language("eleven_v3", lang) is True
+    for lang in ("te", "kn", "ml", "bn", "gu", "mr", "pa", "od"):
+        assert main_mod._model_supports_language("eleven_flash_v2_5", lang) is False
+        assert main_mod._model_supports_language("eleven_v3", lang) is True
+
+    # Even if CHALLENGER_MODELS is ["eleven_flash_v2_5"], Telugu never calls ElevenLabs Flash v2.5
+    monkeypatch.setattr(main_mod, "get_elevenlabs_api_key", lambda: "el-test")
+    monkeypatch.setattr(main_mod, "ANCHOR_MODEL", "bulbul:v4-pro")
+    monkeypatch.setattr(main_mod, "CHALLENGER_MODELS", ["eleven_flash_v2_5"])
+    el_called = []
+    monkeypatch.setattr(
+        main_mod.httpx,
+        "post",
+        lambda *a, **kw: el_called.append(a) or SimpleNamespace(status_code=400, text="unsupported_language"),
+    )
+    g = client.post(
+        "/api/generate",
+        json={"tester_id": str(uuid.uuid4()), "language": "te", "voice": "kavitha-te", "text": "నమస్కారం Voxona"},
+    )
+    assert g.status_code == 200
+    assert el_called == []
+    assert any(c[2] in ("bulbul:v4-flash", "bulbul:v3") for c in fake_sarvam.calls)
+
+    # Defense-in-depth: unsupported_language error string is treated as fallbackable
+    assert main_mod._is_elevenlabs_fallbackable_error(
+        RuntimeError('400 {"detail":{"status":"unsupported_language"}}')
+    ) is True
+
+
+
 
 

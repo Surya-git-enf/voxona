@@ -527,11 +527,33 @@ def _resolve_elevenlabs_voice(api_key: str, gender: str) -> str:
     return voice_id
 
 
+# ElevenLabs Flash v2.5 (32 langs) & Multilingual v2 (29 langs) only support hi, ta, en among our 11 languages.
+# Eleven v3 (85 langs) & Eleven v4 (90+ langs) cover all 11 Sarvam languages.
+_ELEVEN_LIMITED_LANG_MODELS = {
+    "eleven_flash_v2_5": {"hi", "ta", "en"},
+    "eleven_turbo_v2_5": {"hi", "ta", "en"},
+    "eleven_multilingual_v2": {"hi", "ta", "en"},
+}
+
+
+def _model_supports_language(model: str, language: str) -> bool:
+    allowed = _ELEVEN_LIMITED_LANG_MODELS.get(model)
+    return True if allowed is None else language in allowed
+
+
 def _is_elevenlabs_fallbackable_error(err: Exception) -> bool:
     s = str(err).lower()
     return any(
         tok in s
-        for tok in ("401", "403", "voices_read", "missing_permissions", "quota_exceeded", "unauthorized")
+        for tok in (
+            "401",
+            "403",
+            "voices_read",
+            "missing_permissions",
+            "quota_exceeded",
+            "unauthorized",
+            "unsupported_language",
+        )
     )
 
 
@@ -1167,7 +1189,10 @@ def generate_custom(req: GenerateRequest, request: Request):
     v = find_voice(req.language, req.voice)
     if not v:
         raise HTTPException(400, "Unknown voice for this language")
-    challenger = random.choice(CHALLENGER_MODELS)
+    eligible_challengers = [m for m in CHALLENGER_MODELS if _model_supports_language(m, req.language)]
+    if not eligible_challengers:
+        eligible_challengers = [m for m in ("bulbul:v4-flash", "bulbul:v3", "bulbul:v4-pro") if m != ANCHOR_MODEL and v.get(m)]
+    challenger = random.choice(eligible_challengers or CHALLENGER_MODELS)
     pair = [ANCHOR_MODEL, challenger]
 
     el_key = get_elevenlabs_api_key()
@@ -1248,7 +1273,7 @@ def generate_custom(req: GenerateRequest, request: Request):
             if is_elevenlabs_model(model_id) and _is_elevenlabs_fallbackable_error(err):
                 sv_client = sarvam or get_sarvam_client()
                 if sv_client is not None:
-                    for fb_model in ("bulbul:v3", "bulbul:v4-pro"):
+                    for fb_model in ("bulbul:v4-flash", "bulbul:v3", "bulbul:v4-pro"):
                         if fb_model == other_model or not v.get(fb_model):
                             continue
                         try:
