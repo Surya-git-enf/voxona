@@ -12,15 +12,17 @@ import {
 type RatingControlsProps = {
   sideLabel: string;
   ratings: RatingsState;
-  tags: FailureTag[];
+  tags?: FailureTag[];
+  showTags?: boolean;
   onChangeRating: (key: MetricKey, value: number) => void;
-  onToggleTag: (tag: FailureTag) => void;
+  onToggleTag?: (tag: FailureTag) => void;
 };
 
 export function RatingControls({
   sideLabel,
   ratings,
-  tags,
+  tags = [],
+  showTags = true,
   onChangeRating,
   onToggleTag,
 }: RatingControlsProps) {
@@ -97,32 +99,34 @@ export function RatingControls({
         })}
       </div>
 
-      <div className="pt-2 border-t border-[var(--border)]">
-        <div className="text-xs font-medium text-[var(--ink-muted)] mb-2.5">
-          Any issues? <span className="text-[var(--ink-soft)]">(optional)</span>
+      {showTags && onToggleTag && (
+        <div className="pt-2 border-t border-[var(--border)]">
+          <div className="text-xs font-medium text-[var(--ink-muted)] mb-2.5">
+            Any issues? <span className="text-[var(--ink-soft)]">(optional)</span>
+          </div>
+          <div className="flex flex-wrap gap-1.5">
+            {FAILURE_TAGS.map((t) => {
+              const selected = tags.includes(t.id);
+              return (
+                <button
+                  key={t.id}
+                  type="button"
+                  aria-pressed={selected}
+                  onClick={() => onToggleTag(t.id)}
+                  className={[
+                    "rounded-full px-3 py-1.5 text-xs font-medium transition-colors cursor-pointer border",
+                    selected
+                      ? "border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent)]"
+                      : "border-[var(--border)] bg-[var(--bg)] text-[var(--ink-muted)] hover:border-[var(--border-strong)]",
+                  ].join(" ")}
+                >
+                  {t.label}
+                </button>
+              );
+            })}
+          </div>
         </div>
-        <div className="flex flex-wrap gap-1.5">
-          {FAILURE_TAGS.map((t) => {
-            const selected = tags.includes(t.id);
-            return (
-              <button
-                key={t.id}
-                type="button"
-                aria-pressed={selected}
-                onClick={() => onToggleTag(t.id)}
-                className={[
-                  "rounded-full px-3 py-1.5 text-xs font-medium transition-colors cursor-pointer border",
-                  selected
-                    ? "border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent)]"
-                    : "border-[var(--border)] bg-[var(--bg)] text-[var(--ink-muted)] hover:border-[var(--border-strong)]",
-                ].join(" ")}
-              >
-                {t.label}
-              </button>
-            );
-          })}
-        </div>
-      </div>
+      )}
     </div>
   );
 }

@@ -1181,6 +1181,79 @@ def test_elevenlabs_flash_language_guard(reset_state, monkeypatch):
     ) is True
 
 
+def test_intensity_tags_and_multilang_ratings(reset_state, monkeypatch):
+    fake_db, fake_sarvam = reset_state
+    client = TestClient(main_mod.app)
+
+    raw = "<happy-high> Hello friend! [LAUGH--LOW] Wait... [MOANING-HIGH] that was close."
+
+    # 1. Bulbul v4 Pro gets only valid official tags (no LOW/HIGH/MOANING spoken aloud)
+    pro_text = main_mod.prepare_text_for_model(raw, "bulbul:v4-pro")
+    assert "<happy>" in pro_text
+    assert "[LAUGH]" in pro_text
+    assert "[SIGH]" in pro_text
+    assert "LOW" not in pro_text.upper()
+    assert "HIGH" not in pro_text.upper()
+    assert "MOANING" not in pro_text.upper()
+
+    # 2. Flash/v3 strip all intensity tags completely
+    flash_text = main_mod.prepare_text_for_model(raw, "bulbul:v4-flash")
+    assert "<" not in flash_text and "[" not in flash_text
+    assert "MOANING" not in flash_text.upper()
+    assert "LOW" not in flash_text.upper()
+
+    # 3. ElevenLabs v3 maps intensity nuances cleanly
+    el_text = main_mod.prepare_text_for_model(raw, "eleven_v3")
+    assert "[excited]" in el_text
+    assert "[chuckles]" in el_text
+    assert "[gasps]" in el_text
+    assert "LOW" not in el_text.upper() and "MOANING" not in el_text.upper()
+
+    # 4. Intensity adjustments produce real acoustic nudges
+    pace_d, pitch_d, loud_d, has_high = main_mod._extract_intensity_adjustments(raw)
+    assert has_high is True
+    assert loud_d > 0 and pace_d > 0
+    low_pace, _, low_loud, low_high = main_mod._extract_intensity_adjustments("[LAUGH--LOW] Haha.")
+    assert low_high is False
+    assert low_loud < 0 and low_pace < 0
+
+    # 5. Mayura translation preserves level tags without sending tags to translator
+    fake_sarvam.translate_calls.clear()
+    translated, _, _ = main_mod._translate_preserving_tags(fake_sarvam, raw, "te")
+    assert "<happy-high>" in translated
+    assert "[LAUGH-LOW]" in translated
+    assert "[MOANING-HIGH]" in translated
+    assert all("<" not in c["input"] and "[" not in c["input"] for c in fake_sarvam.translate_calls)
+
+    # 6. /api/multilang-rate ranks languages accurately and does NOT pollute 1v1 /api/dashboard
+    tid = str(uuid.uuid4())
+    res = client.post(
+        "/api/multilang-rate",
+        json={
+            "tester_id": tid,
+            "gender": "female",
+            "source_text": raw,
+            "ratings": {
+                "hi": {"quality": 4, "language": 4, "slang": 3, "pronunciation": 4, "overall": 4},
+                "te": {"quality": 5, "language": 5, "slang": 5, "pronunciation": 5, "overall": 5},
+                "ta": {"quality": 3, "language": 3, "slang": 3, "pronunciation": 3, "overall": 3},
+            },
+        },
+    )
+    assert res.status_code == 200
+    body = res.json()
+    assert body["ok"] is True
+    assert body["download_unlocked"] is True
+    assert body["best_language"] == "te"
+    assert [r["language"] for r in body["ranking"]] == ["te", "hi", "ta"]
+
+    # Dashboard 1v1 total_comparisons stays 0 (multilang ratings never pollute 1v1 pairs!)
+    dash = client.get("/api/dashboard").json()
+    assert dash["total_comparisons"] == 0
+    assert dash["count"] == 0
+
+
+
 
 
 

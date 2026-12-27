@@ -1,15 +1,42 @@
 "use client";
 
 import { useRef, useState } from "react";
-import { ArrowRight, Check, Download, Globe2, Loader2 } from "lucide-react";
+import { ArrowRight, Check, Download, Globe2, Loader2, Lock, Trophy } from "lucide-react";
 import { AudioPlayerCard } from "@/components/AudioPlayerCard";
+import { RatingControls } from "@/components/RatingControls";
 import {
   generateMultiLang,
+  submitMultiLangRatings,
+  type MultiLangRateResponse,
   type MultiLangResultItem,
 } from "@/lib/api";
-import type { LanguageInfo } from "@/lib/types";
+import {
+  METRIC_META,
+  type LanguageInfo,
+  type MetricKey,
+  type Ratings,
+  type RatingsState,
+} from "@/lib/types";
 
 const MAX_CHARS = 400;
+const EMPTY_RATINGS: RatingsState = {
+  quality: null,
+  language: null,
+  slang: null,
+  pronunciation: null,
+  overall: null,
+};
+
+type CueLevel = "low" | "med" | "high";
+
+function formatCue(raw: string, isAngle: boolean, level: CueLevel): string {
+  if (level === "med") return isAngle ? `<${raw}>` : `[${raw}]`;
+  return isAngle ? `<${raw}-${level}>` : `[${raw}-${level.toUpperCase()}]`;
+}
+
+function isFullyRated(r: RatingsState): r is Ratings {
+  return METRIC_META.every((m) => r[m.key] !== null);
+}
 
 type MultiLangPanelProps = {
   testerId: string;
@@ -46,6 +73,7 @@ export function MultiLangPanel({
 }: MultiLangPanelProps) {
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const [text, setText] = useState("");
+  const [cueLevel, setCueLevel] = useState<CueLevel>("med");
   const [selectedLangs, setSelectedLangs] = useState<string[]>(["hi", "te", "ta"]);
   const [gender, setGender] = useState<"female" | "male">("female");
   const [busy, setBusy] = useState(false);
@@ -53,6 +81,10 @@ export function MultiLangPanel({
   const [results, setResults] = useState<MultiLangResultItem[]>([]);
   const [activeAudio, setActiveAudio] = useState("");
   const [remainingToday, setRemainingToday] = useState<number | null>(null);
+  const [ratingsByLang, setRatingsByLang] = useState<Record<string, RatingsState>>({});
+  const [rateBusy, setRateBusy] = useState(false);
+  const [rateError, setRateError] = useState<string | null>(null);
+  const [ratingResult, setRatingResult] = useState<MultiLangRateResponse | null>(null);
 
   function toggleLang(code: string) {
     setError(null);
@@ -87,9 +119,22 @@ export function MultiLangPanel({
     });
   }
 
+  function updateLangRating(code: string, key: MetricKey, value: number) {
+    setRatingsByLang((prev) => ({
+      ...prev,
+      [code]: { ...(prev[code] || EMPTY_RATINGS), [key]: value },
+    }));
+  }
+
+  const allLanguagesRated =
+    results.length > 0 &&
+    results.every((item) => isFullyRated(ratingsByLang[item.language] || EMPTY_RATINGS));
+
   async function handleRun(e: React.FormEvent) {
     e.preventDefault();
     setError(null);
+    setRateError(null);
+    setRatingResult(null);
     if (text.trim().length < 3) {
       setError("Write a short line first.");
       return;
@@ -116,6 +161,11 @@ export function MultiLangPanel({
         sample_rate: sampleRate,
       });
       setResults(res.items);
+      const initial: Record<string, RatingsState> = {};
+      for (const item of res.items) {
+        initial[item.language] = { ...EMPTY_RATINGS };
+      }
+      setRatingsByLang(initial);
       setRemainingToday(res.remaining_today);
     } catch (err) {
       setError(
@@ -125,6 +175,36 @@ export function MultiLangPanel({
       );
     } finally {
       setBusy(false);
+    }
+  }
+
+  async function handleSubmitRatings() {
+    if (!allLanguagesRated) {
+      setRateError("Please star all 5 categories for every language.");
+      return;
+    }
+    setRateBusy(true);
+    setRateError(null);
+    try {
+      const payloadRatings: Record<string, Ratings> = {};
+      for (const item of results) {
+        const r = ratingsByLang[item.language];
+        if (!r || !isFullyRated(r)) return;
+        payloadRatings[item.language] = r;
+      }
+      const res = await submitMultiLangRatings({
+        tester_id: testerId,
+        gender,
+        source_text: text.trim(),
+        ratings: payloadRatings,
+      });
+      setRatingResult(res);
+    } catch (err) {
+      setRateError(
+        err instanceof Error ? err.message : "Couldn't save your ratings right now. Please retry."
+      );
+    } finally {
+      setRateBusy(false);
     }
   }
 
@@ -163,31 +243,63 @@ export function MultiLangPanel({
           />
 
           {proTagsEnabled && (proEmotionTags.length > 0 || proSoundTags.length > 0) && (
-            <div className="space-y-1">
-              <div className="flex flex-wrap items-center gap-1">
-                {proEmotionTags.map((tag) => (
-                  <button
-                    key={tag}
-                    type="button"
-                    onClick={() => insertCue(`<${tag}>`)}
-                    className="rounded-full border border-[var(--border)] bg-[var(--bg)] px-2 py-0.5 font-mono text-[10px] text-[var(--ink-muted)] hover:border-[var(--accent)] hover:text-[var(--accent)] transition-colors cursor-pointer"
-                  >
-                    &lt;{tag}&gt;
-                  </button>
-                ))}
-                {proSoundTags.map((tag) => (
-                  <button
-                    key={tag}
-                    type="button"
-                    onClick={() => insertCue(`[${tag}]`)}
-                    className="rounded-full border border-[var(--border)] bg-[var(--surface-muted)] px-2 py-0.5 font-mono text-[10px] text-[var(--ink)] hover:border-[var(--accent)] hover:text-[var(--accent)] transition-colors cursor-pointer"
-                  >
-                    [{tag}]
-                  </button>
-                ))}
+            <div className="space-y-1.5">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <div
+                  className="inline-flex items-center rounded-full border border-[var(--border)] bg-[var(--surface-muted)] p-0.5 mr-0.5"
+                  role="radiogroup"
+                  aria-label="Emotion intensity"
+                >
+                  {(["low", "med", "high"] as const).map((lvl) => {
+                    const active = cueLevel === lvl;
+                    return (
+                      <button
+                        key={lvl}
+                        type="button"
+                        role="radio"
+                        aria-checked={active}
+                        onClick={() => setCueLevel(lvl)}
+                        className={[
+                          "rounded-full px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide transition-colors cursor-pointer",
+                          active
+                            ? "bg-[var(--accent)] text-white"
+                            : "text-[var(--ink-muted)] hover:text-[var(--ink)]",
+                        ].join(" ")}
+                      >
+                        {lvl}
+                      </button>
+                    );
+                  })}
+                </div>
+                {proEmotionTags.map((tag) => {
+                  const chip = formatCue(tag, true, cueLevel);
+                  return (
+                    <button
+                      key={tag}
+                      type="button"
+                      onClick={() => insertCue(chip)}
+                      className="rounded-full border border-[var(--border)] bg-[var(--bg)] px-2 py-0.5 font-mono text-[10px] text-[var(--ink-muted)] hover:border-[var(--accent)] hover:text-[var(--accent)] transition-colors cursor-pointer"
+                    >
+                      {chip}
+                    </button>
+                  );
+                })}
+                {proSoundTags.map((tag) => {
+                  const chip = formatCue(tag, false, cueLevel);
+                  return (
+                    <button
+                      key={tag}
+                      type="button"
+                      onClick={() => insertCue(chip)}
+                      className="rounded-full border border-[var(--border)] bg-[var(--surface-muted)] px-2 py-0.5 font-mono text-[10px] text-[var(--ink)] hover:border-[var(--accent)] hover:text-[var(--accent)] transition-colors cursor-pointer"
+                    >
+                      {chip}
+                    </button>
+                  );
+                })}
               </div>
               <p className="text-[10px] text-[var(--ink-soft)]">
-                Add a tone or reaction
+                Pick a level &amp; mood, or type custom cues like [LAUGH--LOW] or [MOANING-HIGH]
               </p>
             </div>
           )}
@@ -316,62 +428,153 @@ export function MultiLangPanel({
       </form>
 
       {results.length > 0 && (
-        <div className="space-y-3 animate-fade-in">
+        <div className="space-y-4 animate-fade-in">
           <div className="flex items-center justify-between px-1">
             <h2 className="text-sm font-semibold text-[var(--ink)]">
-              Your {results.length} languages are ready
+              {ratingResult
+                ? "Your language ranking"
+                : `Listen & rate all ${results.length} languages`}
             </h2>
             <span className="text-[11px] text-[var(--ink-soft)]">
               {gender === "female" ? "Female" : "Male"} voice
             </span>
           </div>
-          {results.map((item) => (
+
+          {ratingResult && (
             <div
-              key={item.language}
-              className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4 space-y-3"
+              id="ml-winner-card"
+              className="rounded-2xl border border-[var(--accent)]/30 bg-[var(--surface)] p-4 sm:p-5 space-y-3"
             >
-              <div className="flex items-center justify-between gap-2">
-                <div>
-                  <span className="text-sm font-semibold text-[var(--ink)]">{item.name}</span>
-                  <span className="ml-2 text-xs text-[var(--ink-soft)]">{item.native}</span>
-                </div>
-                <span className="font-mono text-[11px] text-[var(--ink-muted)]">
-                  {item.voice_name}
-                </span>
+              <div className="inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-[var(--accent)]">
+                <Trophy className="h-3.5 w-3.5" />
+                Best performing language
               </div>
+              <div className="flex flex-wrap items-baseline justify-between gap-2">
+                <div className="font-serif text-2xl font-medium text-[var(--ink)]">
+                  {results.find((r) => r.language === ratingResult.best_language)?.name ||
+                    ratingResult.best_language.toUpperCase()}
+                </div>
+                <div className="font-mono text-sm font-semibold text-[var(--accent)] tabular-nums">
+                  {ratingResult.ranking[0]?.avg_score.toFixed(1)} / 5 avg
+                </div>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-1">
+                {ratingResult.ranking.map((row, idx) => {
+                  const meta = results.find((r) => r.language === row.language);
+                  return (
+                    <div
+                      key={row.language}
+                      className="flex items-center justify-between rounded-xl border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-xs"
+                    >
+                      <span className="font-medium text-[var(--ink)]">
+                        #{idx + 1} {meta?.name || row.language.toUpperCase()}
+                      </span>
+                      <span className="font-mono tabular-nums text-[var(--ink-muted)]">
+                        {row.avg_score.toFixed(1)}/5
+                      </span>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
 
-              <p className="text-sm text-[var(--ink)] leading-relaxed bg-[var(--bg)] rounded-xl border border-[var(--border)] px-3.5 py-2.5">
-                {item.translated_text}
-              </p>
+          {results.map((item) => {
+            const isBest = ratingResult?.best_language === item.language;
+            const rankEntry = ratingResult?.ranking.find((r) => r.language === item.language);
+            return (
+              <div
+                key={item.language}
+                className={[
+                  "rounded-2xl border bg-[var(--surface)] p-4 space-y-3",
+                  isBest ? "border-[var(--accent)]/50" : "border-[var(--border)]",
+                ].join(" ")}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="text-sm font-semibold text-[var(--ink)]">{item.name}</span>
+                    <span className="text-xs text-[var(--ink-soft)]">{item.native}</span>
+                    {isBest && (
+                      <span className="rounded-full bg-[var(--accent-soft)] px-2 py-0.5 text-[10px] font-semibold text-[var(--accent)]">
+                        Best rated
+                      </span>
+                    )}
+                  </div>
+                  <span className="font-mono text-[11px] text-[var(--ink-muted)]">
+                    {rankEntry ? `${rankEntry.avg_score.toFixed(1)}/5 · ` : ""}
+                    {item.voice_name}
+                  </span>
+                </div>
 
-              <AudioPlayerCard
-                id={`ml-play-${item.language}`}
-                label={item.name}
-                src={item.audio_url}
-                isActive={activeAudio === item.language}
-                listened={true}
-                compact
-                onPlayRequest={setActiveAudio}
-                onListened={() => {}}
-              />
+                <p className="text-sm text-[var(--ink)] leading-relaxed bg-[var(--bg)] rounded-xl border border-[var(--border)] px-3.5 py-2.5">
+                  {item.translated_text}
+                </p>
 
-              {item.download_allowed ? (
-                <a
-                  href={item.audio_url}
-                  download={`voxona-${item.language}.wav`}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-[var(--ink)] px-4 py-2.5 text-xs font-medium text-white hover:bg-[var(--accent)] transition-colors"
-                >
-                  <Download className="h-3.5 w-3.5" /> Download WAV
-                </a>
-              ) : (
-                <p className="text-[11px] text-[var(--ink-soft)] text-center">
-                  Download unavailable for this take.
+                <AudioPlayerCard
+                  id={`ml-play-${item.language}`}
+                  label={item.name}
+                  src={item.audio_url}
+                  isActive={activeAudio === item.language}
+                  listened={true}
+                  compact
+                  onPlayRequest={setActiveAudio}
+                  onListened={() => {}}
+                />
+
+                {!ratingResult ? (
+                  <RatingControls
+                    sideLabel={item.name}
+                    ratings={ratingsByLang[item.language] || EMPTY_RATINGS}
+                    showTags={false}
+                    onChangeRating={(key, val) => updateLangRating(item.language, key, val)}
+                  />
+                ) : item.download_allowed ? (
+                  <a
+                    href={item.audio_url}
+                    download={`voxona-${item.language}.wav`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-[var(--ink)] px-4 py-2.5 text-xs font-medium text-white hover:bg-[var(--accent)] transition-colors"
+                  >
+                    <Download className="h-3.5 w-3.5" /> Download WAV
+                  </a>
+                ) : (
+                  <p className="text-[11px] text-[var(--ink-soft)] text-center">
+                    Download unavailable for this take.
+                  </p>
+                )}
+              </div>
+            );
+          })}
+
+          {!ratingResult && (
+            <div className="space-y-2.5">
+              {!allLanguagesRated && (
+                <p className="flex items-center gap-1.5 text-xs text-[var(--ink-muted)] px-1">
+                  <Lock className="h-3.5 w-3.5 text-[var(--accent)] shrink-0" />
+                  Rate all 5 categories on every language to unlock downloads.
                 </p>
               )}
+              {rateError && <p className="text-xs sm:text-sm text-red-700 px-1">{rateError}</p>}
+              <button
+                type="button"
+                id="ml-submit-ratings-btn"
+                disabled={!allLanguagesRated || rateBusy}
+                onClick={handleSubmitRatings}
+                className="w-full inline-flex items-center justify-center gap-2 rounded-2xl bg-[var(--ink)] px-5 py-4 text-base font-medium text-white hover:bg-[var(--accent)] disabled:opacity-45 disabled:cursor-not-allowed transition-colors cursor-pointer"
+              >
+                {rateBusy ? (
+                  <>
+                    <Loader2 className="h-4 w-4 animate-spin" /> Saving ratings…
+                  </>
+                ) : (
+                  <>
+                    See best language &amp; unlock downloads <ArrowRight className="h-4 w-4" />
+                  </>
+                )}
+              </button>
             </div>
-          ))}
+          )}
         </div>
       )}
     </div>

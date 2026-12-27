@@ -91,6 +91,7 @@ export default function GeneratePage() {
   const [proTagsEnabled, setProTagsEnabled] = useState(false);
   const [proEmotionTags, setProEmotionTags] = useState<string[]>([]);
   const [proSoundTags, setProSoundTags] = useState<string[]>([]);
+  const [cueLevel, setCueLevel] = useState<"low" | "med" | "high">("med");
 
   const [customText, setCustomText] = useState("");
   const [busy, setBusy] = useState(false);
@@ -720,30 +721,63 @@ export default function GeneratePage() {
 
               {proTagsEnabled && (proEmotionTags.length > 0 || proSoundTags.length > 0) && (
                 <div className="space-y-1.5" aria-label="Tone and reaction cues">
-                  <div className="flex flex-wrap items-center gap-1">
-                    {proEmotionTags.map((tag) => (
-                      <button
-                        key={tag}
-                        type="button"
-                        onClick={() => insertTag(`<${tag}>`)}
-                        className="rounded-full border border-[var(--border)] bg-[var(--bg)] px-2 py-0.5 font-mono text-[10px] text-[var(--ink-muted)] hover:border-[var(--accent)] hover:text-[var(--accent)] transition-colors cursor-pointer"
-                      >
-                        &lt;{tag}&gt;
-                      </button>
-                    ))}
-                    {proSoundTags.map((tag) => (
-                      <button
-                        key={tag}
-                        type="button"
-                        onClick={() => insertTag(`[${tag}]`)}
-                        className="rounded-full border border-[var(--border)] bg-[var(--surface-muted)] px-2 py-0.5 font-mono text-[10px] text-[var(--ink)] hover:border-[var(--accent)] hover:text-[var(--accent)] transition-colors cursor-pointer"
-                      >
-                        [{tag}]
-                      </button>
-                    ))}
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <div
+                      className="inline-flex items-center rounded-full border border-[var(--border)] bg-[var(--surface-muted)] p-0.5 mr-0.5"
+                      role="radiogroup"
+                      aria-label="Emotion intensity"
+                    >
+                      {(["low", "med", "high"] as const).map((lvl) => {
+                        const active = cueLevel === lvl;
+                        return (
+                          <button
+                            key={lvl}
+                            type="button"
+                            role="radio"
+                            aria-checked={active}
+                            onClick={() => setCueLevel(lvl)}
+                            className={[
+                              "rounded-full px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide transition-colors cursor-pointer",
+                              active
+                                ? "bg-[var(--accent)] text-white"
+                                : "text-[var(--ink-muted)] hover:text-[var(--ink)]",
+                            ].join(" ")}
+                          >
+                            {lvl}
+                          </button>
+                        );
+                      })}
+                    </div>
+                    {proEmotionTags.map((tag) => {
+                      const chip = cueLevel === "med" ? `<${tag}>` : `<${tag}-${cueLevel}>`;
+                      return (
+                        <button
+                          key={tag}
+                          type="button"
+                          onClick={() => insertTag(chip)}
+                          className="rounded-full border border-[var(--border)] bg-[var(--bg)] px-2 py-0.5 font-mono text-[10px] text-[var(--ink-muted)] hover:border-[var(--accent)] hover:text-[var(--accent)] transition-colors cursor-pointer"
+                        >
+                          {chip}
+                        </button>
+                      );
+                    })}
+                    {proSoundTags.map((tag) => {
+                      const chip =
+                        cueLevel === "med" ? `[${tag}]` : `[${tag}-${cueLevel.toUpperCase()}]`;
+                      return (
+                        <button
+                          key={tag}
+                          type="button"
+                          onClick={() => insertTag(chip)}
+                          className="rounded-full border border-[var(--border)] bg-[var(--surface-muted)] px-2 py-0.5 font-mono text-[10px] text-[var(--ink)] hover:border-[var(--accent)] hover:text-[var(--accent)] transition-colors cursor-pointer"
+                        >
+                          {chip}
+                        </button>
+                      );
+                    })}
                   </div>
                   <p className="text-[10px] text-[var(--ink-soft)]">
-                    Tap to add a tone or reaction cue
+                    Pick a level &amp; mood, or type custom cues like [LAUGH--LOW] or [MOANING-HIGH]
                   </p>
                 </div>
               )}

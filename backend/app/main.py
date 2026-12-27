@@ -127,6 +127,61 @@ PRO_SOUND_TAGS = ["LAUGH", "CRY", "SIGH", "COUGH"]
 _PRO_EMOTION_SET = set(PRO_EMOTION_TAGS)
 _PRO_SOUND_SET = set(PRO_SOUND_TAGS)
 
+# Optional intensity level aliases for custom tags like [LAUGH--LOW] or [MOANING-HIGH]
+_LEVEL_MAP = {
+    "low": "low",
+    "soft": "low",
+    "mild": "low",
+    "subtle": "low",
+    "quiet": "low",
+    "1": "low",
+    "med": "med",
+    "medium": "med",
+    "mid": "med",
+    "normal": "med",
+    "2": "med",
+    "high": "high",
+    "max": "high",
+    "strong": "high",
+    "loud": "high",
+    "intense": "high",
+    "heavy": "high",
+    "3": "high",
+}
+
+# Friendly emotion/sound aliases -> official supported Bulbul v4 Pro tags (never spoken aloud!)
+_EMOTION_ALIASES = {
+    "happy": "happy", "joy": "happy", "joyful": "happy", "excited": "happy",
+    "cheerful": "happy", "smile": "happy", "proud": "happy", "playful": "happy",
+    "sad": "sad", "grief": "sad", "lonely": "sad", "down": "sad",
+    "heartbroken": "sad", "hurt": "sad", "upset": "sad",
+    "angry": "angry", "mad": "angry", "furious": "angry", "rage": "angry",
+    "annoyed": "angry", "frustrated": "angry",
+    "fear": "fear", "scared": "fear", "panic": "fear", "terrified": "fear",
+    "nervous": "fear", "anxious": "fear", "afraid": "fear",
+    "confused": "confused", "puzzled": "confused", "doubt": "confused",
+    "curious": "confused", "surprised": "confused", "shocked": "confused",
+    "lust": "lust", "romantic": "lust", "seductive": "lust", "sensual": "lust",
+    "flirty": "lust", "passionate": "lust",
+    "whisper": "whisper", "whispering": "whisper", "whispers": "whisper",
+    "secret": "whisper", "soft": "whisper", "hush": "whisper",
+    "shout": "shout", "shouting": "shout", "shouts": "shout",
+    "yell": "shout", "scream": "shout", "screaming": "shout", "loud": "shout",
+}
+_SOUND_ALIASES = {
+    "laugh": "LAUGH", "laughing": "LAUGH", "laughs": "LAUGH",
+    "chuckle": "LAUGH", "chuckles": "LAUGH", "giggle": "LAUGH", "haha": "LAUGH", "lol": "LAUGH",
+    "cry": "CRY", "crying": "CRY", "sob": "CRY", "sobbing": "CRY", "weep": "CRY", "tears": "CRY",
+    "sigh": "SIGH", "sighing": "SIGH", "sighs": "SIGH", "exhale": "SIGH", "yawn": "SIGH",
+    "moan": "SIGH", "moaning": "SIGH", "moans": "SIGH",
+    "groan": "SIGH", "groaning": "SIGH", "groans": "SIGH",
+    "gasp": "SIGH", "gasping": "SIGH", "gasps": "SIGH",
+    "cough": "COUGH", "coughing": "COUGH", "coughs": "COUGH",
+}
+
+_ENERGETIC_TAGS = {"happy", "angry", "shout", "LAUGH"}
+_SOFT_DEEP_TAGS = {"whisper", "sad", "CRY", "fear", "lust", "SIGH"}
+
 # Map Bulbul v4 Pro tags -> ElevenLabs v3 official lowercase [bracket] audio tags
 _ELEVEN_V3_EMOTION_MAP = {
     "happy": "[happy]",
@@ -144,14 +199,34 @@ _ELEVEN_V3_SOUND_MAP = {
     "SIGH": "[sighs]",
     "COUGH": "[coughs]",
 }
+_ELEVEN_V3_LEVEL_MAP = {
+    ("LAUGH", "low"): "[chuckles]",
+    ("LAUGH", "med"): "[laughs]",
+    ("LAUGH", "high"): "[laughs]",
+    ("happy", "low"): "[warmly]",
+    ("happy", "med"): "[happy]",
+    ("happy", "high"): "[excited]",
+    ("sad", "low"): "[softly]",
+    ("sad", "med"): "[sad]",
+    ("sad", "high"): "[sad]",
+    ("whisper", "low"): "[softly]",
+    ("whisper", "med"): "[whispers]",
+    ("whisper", "high"): "[whispers]",
+    ("moan", "high"): "[gasps]",
+    ("moaning", "high"): "[gasps]",
+    ("gasp", "high"): "[gasps]",
+    ("gasping", "high"): "[gasps]",
+    ("groan", "high"): "[sighs]",
+    ("groaning", "high"): "[sighs]",
+}
 _ELEVEN_V3_ALLOWED = {
     "happy", "sad", "angry", "nervously", "curious", "softly", "whispers", "shouts",
     "laughs", "crying", "sighs", "coughs", "chuckles", "gasps", "excited", "tired",
     "calmly", "warmly", "playfully", "sarcastically",
 }
 
-# Matches inline emotion tags (<happy>, </sad>) and sound tags ([LAUGH], [/LAUGH])
-_TAG_PATTERN = re.compile(r"</?[a-zA-Z_ -]{1,24}>|\[/?[a-zA-Z_ -]{1,24}\]")
+# Matches inline emotion tags (<happy>, <happy-high>, </sad>) and sound tags ([LAUGH], [LAUGH--LOW], [MOANING-HIGH])
+_TAG_PATTERN = re.compile(r"</?[a-zA-Z0-9_ :-]{1,32}>|\[/?[a-zA-Z0-9_ :-]{1,32}\]")
 
 # Matches parenthetical/asterisk stage directions like (shouting), (whispering), *laughs*
 # Restricted to known cue words so real prose like "(India)" or "(2026)" is untouched.
@@ -159,6 +234,7 @@ _STAGE_WORDS = (
     r"(?:happy|sad|angry|fear|fearful|scared|confused|lust|whisper(?:ing|s)?|"
     r"shout(?:ing|s)?|scream(?:ing|s)?|yell(?:ing|s)?|laugh(?:ing|s)?|chuckle(?:s|ing)?|"
     r"cry(?:ing|s)?|sob(?:bing|s)?|sigh(?:ing|s)?|cough(?:ing|s)?|gasp(?:ing|s)?|"
+    r"moan(?:ing|s)?|groan(?:ing|s)?|"
     r"excited|sarcastic|playful|dramatic|tired|proud|warm(?:ly)?|soft(?:ly)?|"
     r"nervous(?:ly)?|cheerful(?:ly)?|calm(?:ly)?|surprised|pause|silence|echo|yawn(?:ing|s)?)"
 )
@@ -168,45 +244,140 @@ _STAGE_DIRECTION_PATTERN = re.compile(
 )
 
 
-def _filter_pro_tag(match: re.Match) -> str:
+def _parse_tag_with_level(raw: str) -> tuple[bool, str, str, str, str]:
+    """Parse `<happy-high>` or `[LAUGH--LOW]` -> (is_close, bracket, raw_base, canonical, level)."""
+    if len(raw) < 3:
+        return False, "", "", "", "med"
+    bracket = "angle" if raw.startswith("<") and raw.endswith(">") else "square" if raw.startswith("[") and raw.endswith("]") else ""
+    if not bracket:
+        return False, "", "", "", "med"
+    inner = raw[1:-1].strip()
+    is_close = inner.startswith("/")
+    body = (inner[1:] if is_close else inner).strip()
+
+    # Split optional intensity suffix on -, --, _, or : (e.g. LAUGH--LOW, happy-high, CRY_3)
+    parts = re.split(r"(?:--+|[-_:])", body, maxsplit=1)
+    raw_base = parts[0].strip().lower()
+    level = "med"
+    if len(parts) == 2:
+        cand = parts[1].strip().lower()
+        if cand in _LEVEL_MAP:
+            level = _LEVEL_MAP[cand]
+        else:
+            # Unknown suffix -> keep full token so unknown random text isn't falsely treated as a tag
+            return is_close, bracket, body.lower(), "", "med"
+
+    if bracket == "angle":
+        canonical = _EMOTION_ALIASES.get(raw_base, "")
+        if not canonical and raw_base in _SOUND_ALIASES and not is_close:
+            # Allow accidental <laugh-low> to resolve cleanly to [LAUGH]
+            canonical = _SOUND_ALIASES[raw_base]
+            bracket = "square"
+        return is_close, bracket, raw_base, canonical, level
+
+    # Square bracket: prefer sound aliases first, else map emotion aliases cleanly
+    canonical = _SOUND_ALIASES.get(raw_base, "")
+    if canonical:
+        return is_close, "square", raw_base, canonical, level
+    emo = _EMOTION_ALIASES.get(raw_base, "")
+    if emo:
+        return is_close, "angle", raw_base, emo, level
+    return is_close, "square", raw_base, "", level
+
+
+def _canonicalize_level_tag(match: re.Match) -> str:
+    """Keep valid tags with optional intensity suffix intact across Mayura translation."""
     raw = match.group(0)
-    if raw.startswith("<") and raw.endswith(">"):
-        inner = raw[1:-1].strip()
-        is_close = inner.startswith("/")
-        name = (inner[1:] if is_close else inner).strip().lower()
-        if name in _PRO_EMOTION_SET:
-            return f"</{name}>" if is_close else f"<{name}>"
+    is_close, bracket, _raw_base, canonical, level = _parse_tag_with_level(raw)
+    if not canonical:
+        return ""
+    if is_close:
+        return f"</{canonical}>" if bracket == "angle" and canonical in _PRO_EMOTION_SET else ""
+    suffix = f"-{level.upper()}" if bracket == "square" and level != "med" else f"-{level}" if level != "med" else ""
+    # Preserve original moan/groan nuance for ElevenLabs v3 high intensity
+    if _raw_base in ("moan", "moaning", "groan", "groaning", "gasp", "gasping") and level != "med":
+        return f"[{_raw_base.upper()}-{level.upper()}]"
+    if bracket == "angle" and canonical in _PRO_EMOTION_SET:
+        return f"<{canonical}{suffix}>"
+    if canonical in _PRO_SOUND_SET:
+        return f"[{canonical}{suffix}]"
+    return ""
+
+
+def _extract_intensity_adjustments(text: str) -> tuple[float, float, float, bool]:
+    """Derive subtle (pace_delta, pitch_delta, loudness_delta, has_high) from intensity tags."""
+    pace_d = 0.0
+    pitch_d = 0.0
+    loud_d = 0.0
+    has_high = False
+    low_count = 0
+    high_energetic = 0
+    high_soft = 0
+    high_whisper = 0
+
+    for m in _TAG_PATTERN.finditer(text):
+        is_close, _bracket, raw_base, canonical, level = _parse_tag_with_level(m.group(0))
+        if is_close or not canonical:
+            continue
+        if level == "low":
+            low_count += 1
+        elif level == "high":
+            has_high = True
+            if canonical == "whisper":
+                high_whisper += 1
+            elif canonical in _ENERGETIC_TAGS:
+                high_energetic += 1
+            elif canonical in _SOFT_DEEP_TAGS or raw_base in ("moan", "moaning", "groan", "groaning"):
+                high_soft += 1
+
+    if high_energetic > 0:
+        pace_d += 0.08
+        pitch_d += 0.06
+        loud_d += 0.25
+    elif high_whisper > 0:
+        pace_d -= 0.06
+        pitch_d -= 0.04
+        loud_d -= 0.14
+    elif high_soft > 0:
+        pace_d -= 0.06
+        pitch_d -= 0.06
+        loud_d += 0.12
+    elif low_count > 0:
+        pace_d -= 0.06
+        pitch_d -= 0.02
+        loud_d -= 0.18
+
+    return pace_d, pitch_d, loud_d, has_high
+
+
+def _filter_pro_tag(match: re.Match) -> str:
+    is_close, bracket, _raw_base, canonical, _level = _parse_tag_with_level(match.group(0))
+    if not canonical:
         return " "
-    if raw.startswith("[") and raw.endswith("]"):
-        inner = raw[1:-1].strip()
-        if inner.startswith("/"):
-            return " "  # Sound tags are never closed on Bulbul v4 Pro
-        name = inner.upper()
-        if name in _PRO_SOUND_SET:
-            return f"[{name}]"
-        return " "
+    if bracket == "angle" and canonical in _PRO_EMOTION_SET:
+        return f"</{canonical}>" if is_close else f"<{canonical}>"
+    if canonical in _PRO_SOUND_SET and not is_close:
+        return f"[{canonical}]"
     return " "
 
 
 def _filter_eleven_v3_tag(match: re.Match) -> str:
-    """Translate official Pro tags to ElevenLabs v3 [bracket] tags; strip everything else."""
+    """Translate official/level tags to ElevenLabs v3 [bracket] tags; strip everything else."""
     raw = match.group(0)
-    if raw.startswith("<") and raw.endswith(">"):
-        inner = raw[1:-1].strip()
-        if inner.startswith("/"):
-            return " "  # ElevenLabs v3 has no closing angle tags
-        return _ELEVEN_V3_EMOTION_MAP.get(inner.lower(), " ")
-    if raw.startswith("[") and raw.endswith("]"):
-        inner = raw[1:-1].strip()
-        if inner.startswith("/"):
-            return " "
-        upper = inner.upper()
-        if upper in _ELEVEN_V3_SOUND_MAP:
-            return _ELEVEN_V3_SOUND_MAP[upper]
-        lower = inner.lower()
-        if lower in _ELEVEN_V3_ALLOWED:
-            return f"[{lower}]"
-        return " "
+    is_close, _bracket, raw_base, canonical, level = _parse_tag_with_level(raw)
+    if is_close:
+        return " "  # ElevenLabs v3 has no closing tags
+    if (raw_base, level) in _ELEVEN_V3_LEVEL_MAP:
+        return _ELEVEN_V3_LEVEL_MAP[(raw_base, level)]
+    if canonical:
+        if (canonical, level) in _ELEVEN_V3_LEVEL_MAP:
+            return _ELEVEN_V3_LEVEL_MAP[(canonical, level)]
+        if canonical in _ELEVEN_V3_EMOTION_MAP:
+            return _ELEVEN_V3_EMOTION_MAP[canonical]
+        if canonical in _ELEVEN_V3_SOUND_MAP:
+            return _ELEVEN_V3_SOUND_MAP[canonical]
+    if raw_base in _ELEVEN_V3_ALLOWED:
+        return f"[{raw_base}]"
     return " "
 
 
@@ -226,10 +397,10 @@ def _heal_corrupted_tags(text: str) -> str:
 
 
 def _normalize_tag_spacing(text: str) -> str:
-    # Ensure a single space after opening/closing angle tags and around sound tags
-    out = re.sub(r"(</?[a-zA-Z]+>)(?=\S)", r"\1 ", text)
-    out = re.sub(r"(?<!\s)(\[[A-Z]+\])", r" \1", out)
-    out = re.sub(r"(\[[A-Z]+\])(?=\S)", r"\1 ", out)
+    # Ensure a single space after opening/closing angle tags and around sound tags (including -LEVEL suffixes)
+    out = re.sub(r"(</?[a-zA-Z0-9_-]+>)(?=\S)", r"\1 ", text)
+    out = re.sub(r"(?<!\s)(\[[a-zA-Z0-9_-]+\])", r" \1", out)
+    out = re.sub(r"(\[[a-zA-Z0-9_-]+\])(?=\S)", r"\1 ", out)
     out = re.sub(r"\s+([,!?।.])", r"\1", out)
     return re.sub(r"\s{2,}", " ", out).strip()
 
@@ -424,15 +595,24 @@ def _synth_tts(
     if not has_spoken_words(prepared):
         raise ValueError("Add spoken words along with any emotion or sound tags.")
 
+    base_pace = pace if pace is not None else TTS_PACE
+    base_pitch = pitch if pitch is not None else TTS_PITCH
+    base_loudness = loudness if loudness is not None else TTS_LOUDNESS
+    if model == "bulbul:v4-pro":
+        pace_d, pitch_d, loud_d, _ = _extract_intensity_adjustments(text)
+        base_pace = round(max(0.5, min(2.0, float(base_pace) + pace_d)), 2)
+        base_pitch = round(max(-0.5, min(0.5, float(base_pitch) + pitch_d)), 2)
+        base_loudness = round(max(0.1, min(2.5, float(base_loudness) + loud_d)), 2)
+
     kwargs = {
         "text": prepared,
         "language_code": f"{language}-IN",
         "model": model,
         "speaker": speaker,
         "speech_sample_rate": sample_rate if sample_rate is not None else TTS_SAMPLE_RATE,
-        "pace": pace if pace is not None else TTS_PACE,
-        "pitch": pitch if pitch is not None else TTS_PITCH,
-        "loudness": loudness if loudness is not None else TTS_LOUDNESS,
+        "pace": base_pace,
+        "pitch": base_pitch,
+        "loudness": base_loudness,
     }
     if model == "bulbul:v4-pro":
         kwargs["request_options"] = {"timeout_in_seconds": 90}
@@ -579,8 +759,9 @@ def _synth_elevenlabs(
 
     if model in ("eleven_v3", "eleven_v4"):
         # Eleven v3 uses discrete stability modes: 0.0 (Creative), 0.5 (Natural), 1.0 (Robust/monotone)
-        # Default 0.5 avoids robotic monotone delivery; omit speed (not supported on v3).
-        if temp_val >= 0.85:
+        # Default 0.5 avoids robotic monotone delivery; switch to 0.0 for HIGH intensity tags.
+        _, _, _, has_high_intensity = _extract_intensity_adjustments(text)
+        if temp_val >= 0.85 or has_high_intensity:
             stability = 0.0
         elif temp_val <= 0.25:
             stability = 1.0
@@ -873,7 +1054,7 @@ def write_or_refine_script(req: ScriptRequest, request: Request):
 
 
 def _split_tags_and_text(raw: str) -> list[tuple[str, str]]:
-    """Split input into ('tag', valid_english_tag) and ('text', spoken_chunk) segments."""
+    """Split input into ('tag', canonical_english_tag_with_level) and ('text', spoken_chunk) segments."""
     healed = _STAGE_DIRECTION_PATTERN.sub(" ", _heal_corrupted_tags(raw))
     parts: list[tuple[str, str]] = []
     pos = 0
@@ -882,7 +1063,7 @@ def _split_tags_and_text(raw: str) -> list[tuple[str, str]]:
             chunk = healed[pos : m.start()].strip()
             if chunk:
                 parts.append(("text", chunk))
-        filtered = _filter_pro_tag(m).strip()
+        filtered = _canonicalize_level_tag(m).strip()
         if filtered:
             parts.append(("tag", filtered))
         pos = m.end()
@@ -1093,8 +1274,83 @@ def generate_multilang(req: MultiLangRequest, request: Request):
 
     return {
         "items": items,
+        "requires_rating": True,
         "remaining_today": max(0, USER_DAILY_GEN_LIMIT - len(user_jobs) - 1),
         "user_daily_limit": USER_DAILY_GEN_LIMIT,
+    }
+
+
+class MultiLangRateRequest(BaseModel):
+    tester_id: UUID
+    gender: Literal["female", "male"] = "female"
+    source_text: str = Field(default="", max_length=420)
+    ratings: dict[str, Rating]
+
+
+@app.post("/api/multilang-rate")
+def rate_multilang(req: MultiLangRateRequest, request: Request):
+    """Save 5-star ratings for 2-3 languages (no preference/tags/notes) and rank the best performer."""
+    check_rate_limit(f"mlrate:{client_ip(request)}", 20)
+    if len(req.ratings) < 2 or len(req.ratings) > 3:
+        raise HTTPException(400, "Rate 2 or 3 languages.")
+
+    valid_codes = {l["code"] for l in LANGUAGES}
+    for code in req.ratings:
+        if code not in valid_codes:
+            raise HTTPException(400, f"Unsupported language code: {code}")
+
+    ranking: list[dict] = []
+    ratings_payload: dict[str, dict] = {}
+    for code, r in req.ratings.items():
+        avg_score = round(
+            (r.quality + r.language + r.slang + r.pronunciation + r.overall) / 5.0,
+            2,
+        )
+        ratings_payload[code] = {
+            "quality": r.quality,
+            "language": r.language,
+            "slang": r.slang,
+            "pronunciation": r.pronunciation,
+            "overall": r.overall,
+            "avg_score": avg_score,
+        }
+        ranking.append(
+            {
+                "language": code,
+                "overall": r.overall,
+                "avg_score": avg_score,
+            }
+        )
+
+    ranking.sort(key=lambda x: (x["overall"], x["avg_score"]), reverse=True)
+    best_language = ranking[0]["language"]
+    now = datetime.now(timezone.utc).isoformat()
+
+    # Store safely in comparisons with left_model == right_model == "multilang"
+    # so all_submitted_rows() excludes it from 1v1 model-pair stats & leaderboards.
+    db.table("comparisons").insert(
+        {
+            "tester_id": str(req.tester_id),
+            "prompt_id": None,
+            "left_model": "multilang",
+            "right_model": "multilang",
+            "preferred": best_language,
+            "ratings": ratings_payload,
+            "tags": {},
+            "note": "",
+            "voice": req.gender,
+            "language": best_language,
+            "category": "multilang",
+            "custom_text": req.source_text.strip()[:420],
+            "submitted_at": now,
+        }
+    ).execute()
+
+    return {
+        "ok": True,
+        "best_language": best_language,
+        "ranking": ranking,
+        "download_unlocked": True,
     }
 
 
@@ -1497,7 +1753,7 @@ def wallet(tester_id: UUID, request: Request):
 
 
 def all_submitted_rows() -> list[dict]:
-    return (
+    raw = (
         db.table("comparisons")
         .select("*, prompts(language, category, text)")
         .not_.is_("submitted_at", "null")
@@ -1506,6 +1762,7 @@ def all_submitted_rows() -> list[dict]:
         .execute()
         .data
     )
+    return [c for c in raw if c.get("left_model") != c.get("right_model")]
 
 
 def rows(pair: tuple[str, str] | None = None) -> list[dict]:

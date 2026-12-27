@@ -133,6 +133,7 @@ export type MultiLangResultItem = {
 
 export type MultiLangResponse = {
   items: MultiLangResultItem[];
+  requires_rating?: boolean;
   remaining_today: number;
   user_daily_limit: number;
 };
@@ -148,6 +149,25 @@ export function generateMultiLang(payload: {
   sample_rate?: number;
 }): Promise<MultiLangResponse> {
   return request<MultiLangResponse>("/api/generate-multilang", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export type MultiLangRateResponse = {
+  ok: boolean;
+  best_language: string;
+  ranking: { language: string; overall: number; avg_score: number }[];
+  download_unlocked: boolean;
+};
+
+export function submitMultiLangRatings(payload: {
+  tester_id: string;
+  gender: "female" | "male";
+  source_text: string;
+  ratings: Record<string, { quality: number; language: number; slang: number; pronunciation: number; overall: number }>;
+}): Promise<MultiLangRateResponse> {
+  return request<MultiLangRateResponse>("/api/multilang-rate", {
     method: "POST",
     body: JSON.stringify(payload),
   });
