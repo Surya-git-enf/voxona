@@ -542,15 +542,39 @@ def test_script_writer_and_refiner(reset_state, monkeypatch):
     assert "Listen, Voxona lets you compare two voices! Pick your favorite." == body["text"]
     assert "Voxona" in fake_sarvam.chat_calls[-1][1][0]["content"]
 
-    # Refine preserves user intent and passes prompt editor instructions to sarvam-105b-conversations
+    # Refine preserves user tags verbatim and ONLY sends plain spoken words to sarvam-105b-conversations
+    fake_sarvam.chat_calls.clear()
     fake_sarvam.chat_reply = "We are testing Voxona tonight, and comparing both voices side by side."
     r = client.post(
         "/api/script",
         json={"language": "en", "mode": "refine", "text": "[excited] we are testing voxona tonight... comparing both voices!!!"},
     )
     assert r.status_code == 200
-    assert r.json()["text"] == "We are testing Voxona tonight, and comparing both voices side by side."
+    assert r.json()["text"] == "[excited] We are testing Voxona tonight, and comparing both voices side by side."
+    assert r.json()["tags_used"] is True
     assert fake_sarvam.chat_calls[-1][0] == "sarvam-105b-conversations"
+    assert "[excited]" not in fake_sarvam.chat_calls[-1][1][1]["content"]
+
+    # Custom level tags like [LAUGH--LOW], [MOANING-HIGH], <happy-high> stay byte-for-byte verbatim
+    fake_sarvam.chat_calls.clear()
+    fake_sarvam.chat_reply = "Clean polished line."
+    r2 = client.post(
+        "/api/script",
+        json={
+            "language": "en",
+            "mode": "refine",
+            "text": "<happy-high> hey friend... [LAUGH--LOW] wait [MOANING-HIGH] nice!!",
+        },
+    )
+    assert r2.status_code == 200
+    refined2 = r2.json()["text"]
+    assert "<happy-high>" in refined2
+    assert "[LAUGH--LOW]" in refined2
+    assert "[MOANING-HIGH]" in refined2
+    assert all(
+        "<" not in call[1][1]["content"] and "[" not in call[1][1]["content"]
+        for call in fake_sarvam.chat_calls
+    )
 
     # Pro mode keeps only the 12 official tags and strips invented ones
     monkeypatch.setattr(main_mod, "USES_PRO_TAGS", True)

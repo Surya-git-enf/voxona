@@ -277,33 +277,53 @@ const SPOKEN_CUE_MAP: Record<string, string> = {
 
 /**
  * Local fallback refiner (used only if /api/script is unreachable):
- * strips unsupported tags and cleans choppy punctuation for natural Bulbul pacing.
+ * keeps EVERY emotion/sound/level tag verbatim (e.g. [LAUGH--LOW], [MOANING-HIGH], <happy-high>)
+ * and cleans choppy punctuation on the spoken words around them.
  */
 export function refineScriptLocally(raw: string, maxChars = 420): string {
-  let text = raw.replace(/\s+/g, " ").trim();
-  if (!text) return "";
+  const input = raw.trim();
+  if (!input) return "";
 
-  text = text.replace(/\[\/?[a-zA-Z_ -]{1,24}\]/g, (match) => {
-    const mapped = SPOKEN_CUE_MAP[match.toLowerCase()];
-    return mapped !== undefined ? mapped : " ";
-  });
-  text = text.replace(/<\/?[a-zA-Z_ -]{1,24}>/g, " ");
-  text = text.replace(
-    /\(\s*(?:happy|sad|angry|fear|scared|confused|whisper(?:ing|s)?|shout(?:ing|s)?|scream(?:ing|s)?|yell(?:ing|s)?|laugh(?:ing|s)?|cry(?:ing|s)?|sigh(?:ing|s)?|cough(?:ing|s)?|excited|sarcastic|playful|dramatic|tired|proud|warm(?:ly)?|soft(?:ly)?|surprised|pause|silence|echo|yawn(?:ing|s)?)\s*\)|\*\s*(?:happy|sad|angry|fear|scared|confused|whisper(?:ing|s)?|shout(?:ing|s)?|scream(?:ing|s)?|yell(?:ing|s)?|laugh(?:ing|s)?|cry(?:ing|s)?|sigh(?:ing|s)?|cough(?:ing|s)?|excited|sarcastic|playful|dramatic|tired|proud|warm(?:ly)?|soft(?:ly)?|surprised|pause|silence|echo|yawn(?:ing|s)?)\s*\*/gi,
-    " "
-  );
+  const tagRe = /<\/?[a-zA-Z0-9_ :-]{1,32}>|\[\/?[a-zA-Z0-9_ :-]{1,32}\]/g;
+  const parts: string[] = [];
+  let pos = 0;
+  let match: RegExpExecArray | null;
 
-  text = text
-    .replace(/\.\.\.|…/g, ",")
-    .replace(/[!?]{2,}/g, "!")
-    .replace(/,\s*,+/g, ",")
-    .replace(/\s+/g, " ")
+  const cleanChunk = (chunk: string) =>
+    chunk
+      .replace(/\.\.\.|…/g, ",")
+      .replace(/[!?]{2,}/g, "!")
+      .replace(/,\s*,+/g, ",")
+      .replace(/\s+/g, " ")
+      .replace(/\s+([,!?।.])/g, "$1")
+      .trim();
+
+  while ((match = tagRe.exec(input)) !== null) {
+    if (match.index > pos) {
+      const cleaned = cleanChunk(input.slice(pos, match.index));
+      if (cleaned) parts.push(cleaned);
+    }
+    parts.push(match[0].trim());
+    pos = match.index + match[0].length;
+  }
+  if (pos < input.length) {
+    const cleaned = cleanChunk(input.slice(pos));
+    if (cleaned) parts.push(cleaned);
+  }
+
+  let text = parts
+    .join(" ")
     .replace(/\s+([,!?।.])/g, "$1")
+    .replace(/\s{2,}/g, " ")
     .trim();
 
-  if (!/[.!?।]$/.test(text) && text.length < maxChars) {
+  if (!/[.!?।>\]]$/.test(text) && text.length < maxChars) {
     text += ".";
   }
 
-  return text.slice(0, maxChars).trim();
+  if (text.length > maxChars) {
+    const cut = text.slice(0, maxChars).replace(/<\/?[a-zA-Z0-9_-]*$|\[\/?[a-zA-Z0-9_-]*$/, "");
+    text = cut.trim();
+  }
+  return text;
 }

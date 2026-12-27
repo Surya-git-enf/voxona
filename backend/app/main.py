@@ -889,6 +889,40 @@ def voices(language: LanguageCode):
     ]
 
 
+def _split_exact_tags_and_text(raw: str) -> list[tuple[str, str]]:
+    """Split input keeping every user tag verbatim (e.g. [LAUGH--LOW], [MOANING-HIGH], <happy-high>)."""
+    parts: list[tuple[str, str]] = []
+    pos = 0
+    for m in _TAG_PATTERN.finditer(raw):
+        if m.start() > pos:
+            chunk = raw[pos : m.start()].strip()
+            if chunk:
+                parts.append(("text", chunk))
+        parts.append(("tag", m.group(0).strip()))
+        pos = m.end()
+    if pos < len(raw):
+        chunk = raw[pos:].strip()
+        if chunk:
+            parts.append(("text", chunk))
+    return parts
+
+
+def _clean_plain_chunk(raw: str) -> str:
+    """Clean a refined spoken-text chunk without allowing the LLM to inject or alter tags."""
+    text = raw.strip()
+    if text.startswith("```"):
+        text = re.sub(r"^```[a-zA-Z]*\s*|\s*```$", "", text).strip()
+    if len(text) >= 2 and text[0] in ('"', "'", "“") and text[-1] in ('"', "'", "”"):
+        text = text[1:-1].strip()
+    text = text.replace("...", ",").replace("…", ",")
+    text = re.sub(r"[!?]{2,}", "!", text)
+    text = re.sub(r",\s*,+", ",", text)
+    text = _STAGE_DIRECTION_PATTERN.sub(" ", _heal_corrupted_tags(text))
+    text = _TAG_PATTERN.sub(" ", text)
+    text = re.sub(r"\s+([,!?।.])", r"\1", text)
+    return re.sub(r"\s{2,}", " ", text).strip()
+
+
 def _clean_script_output(raw: str, allow_tags: bool, max_chars: int = 420) -> str:
     text = raw.strip()
     if text.startswith("```"):
@@ -910,7 +944,7 @@ def _clean_script_output(raw: str, allow_tags: bool, max_chars: int = 420) -> st
         cut = text[:max_chars].rsplit(" ", 1)[0]
         text = (cut or text[:max_chars]).rstrip(",;:-— ") + "."
         # Never leave a dangling unclosed tag if truncated
-        text = re.sub(r"</?[a-zA-Z]*$|\[/?[a-zA-Z]*$", "", text).strip()
+        text = re.sub(r"</?[a-zA-Z0-9_-]*$|\[/?[a-zA-Z0-9_-]*$", "", text).strip()
     return text
 
 
@@ -969,57 +1003,89 @@ def write_or_refine_script(req: ScriptRequest, request: Request):
             f"For THIS line use: {mood_instruction}. "
             f"Style example (translate vibe, do not copy verbatim): {mood_example}"
         )
-        tag_rule_refine = (
-            "TAG RULES (strict — Bulbul v4 Pro): "
-            "PRESERVE valid official English Pro tags (`<happy>`, `<sad>`, `<angry>`, `<fear>`, `<confused>`, `<lust>`, `<whisper>`, `<shout>`, `</sad>`, `[LAUGH]`, `[CRY]`, `[SIGH]`, `[COUGH]`) in English with a space after each tag. "
-            "Fix any broken tag syntax (e.g. `=,happy>` -> `<happy>`). "
-            "Remove ONLY unsupported/invalid tags (e.g. `<excited>`, `<warm>`, `[YAWN]`, `[/LAUGH]`, `(shouting)`, `*laughs*`). "
-            "If the user's text has no tags, add at most 1 fitting emotion tag at the start that matches the exact meaning — NEVER add `[SIGH]`, `[CRY]`, or `[COUGH]` unless the sentence is genuinely tired, sad, or ill."
-        )
     else:
-        plain_rule = (
+        tag_rule_gen = (
             "Do NOT include ANY bracket tags, angle tags, parenthetical cues, emojis, ALL-CAPS words, '...', '—', or '?!'. "
             "Use ONLY clean natural punctuation: commas for short breaths and periods (or । for Hindi/Marathi/Bengali/Punjabi/Odia) "
             "between short sentences. That makes text-to-speech sound warm and human instead of choppy or robotic."
         )
-        tag_rule_gen = plain_rule
-        tag_rule_refine = plain_rule
 
-    if req.mode == "generate":
-        angle = random.choice(_VOXONA_ANGLES)
+    if req.mode == "refine":
+        sarvam = get_sarvam_client()
+        if sarvam is None:
+            raise HTTPException(503, "Script refiner is not configured on this server.")
+
+        segments = _split_exact_tags_and_text(raw_text)
+        text_indices = [i for i, (kind, _) in enumerate(segments) if kind == "text"]
+        if not text_indices:
+            raise HTTPException(400, "Add spoken words along with your tags to refine.")
+        if len(text_indices) > 8:
+            raise HTTPException(400, "Please keep to 8 or fewer tagged sections when refining.")
+
         system_msg = (
-            f"You write crisp, natural spoken voice-over lines about Voxona, an AI voice lab with Sarvam AI. "
-            f"Output language: {lang_name}. Write Indic words strictly in native {lang_name} script (keep English words like Voxona, audio, download, voice in Latin letters only where natural). "
-            f"STRICT LENGTH: 1 to 2 short sentences that take 8 to 15 seconds to speak aloud (roughly 95 to 175 characters excluding tags). "
-            f"Tone: warm, clear, natural, and human — like a real studio creator. NO slang spam, NO holidays/Christmas/New Year, NO exaggerated hype. "
-            f"{tag_rule_gen} "
-            f"Return ONLY the spoken line with zero quotes, labels, or explanations."
-        )
-        user_msg = f"Write one crisp 12-second {lang_name} voice line about Voxona focusing on: {angle}."
-        temp = 0.7
-        out_cap = 300
-    else:
-        system_msg = (
-            f"You are a voice-over prompt editor preparing {lang_name} text for Sarvam Bulbul text-to-speech so it sounds warm, natural, and human — never robotic. "
+            f"You are a voice-over copy editor polishing {lang_name} spoken text so it sounds warm, natural, and human when read aloud. "
             f"Keep the user's exact meaning and language (native {lang_name} script for Indic words, Latin script for English words). "
-            f"Fix run-on sentences, remove robotic filler and emojis, replace choppy '...' or '!!!' with clean commas and short sentences, and keep it concise (ideally under 15 seconds spoken). "
-            f"{tag_rule_refine} "
-            f"Return ONLY the refined spoken text with zero quotes or explanations."
+            f"Fix awkward phrasing, run-on words, spelling mistakes, and robotic filler; replace choppy '...' or '!!!' with clean commas and natural punctuation. "
+            f"CRITICAL: Do NOT add, output, or invent ANY <angle>, [bracket], (parenthetical), or *asterisk* tags — return ONLY the polished plain spoken words with zero quotes or explanations."
         )
-        user_msg = f"Refine this text so it sounds like a real human speaking:\n{raw_text}"
-        temp = 0.4
-        out_cap = 450
+
+        try:
+            out_parts: list[str] = []
+            had_tags = any(kind == "tag" for kind, _ in segments)
+            for kind, val in segments:
+                if kind == "tag":
+                    # Preserve every single user tag byte-for-byte verbatim!
+                    out_parts.append(val)
+                    continue
+                resp = sarvam.chat.completions_v2(
+                    model=SCRIPT_MODEL,
+                    messages=[
+                        {"role": "system", "content": system_msg},
+                        {"role": "user", "content": f"Polish this spoken phrase cleanly:\n{val}"},
+                    ],
+                    temperature=0.35,
+                    max_tokens=180,
+                    request_options={"timeout_in_seconds": 25},
+                )
+                refined_chunk = _clean_plain_chunk(resp.choices[0].message.content or "")
+                out_parts.append(refined_chunk if refined_chunk else val)
+
+            joined = _normalize_tag_spacing(" ".join(p for p in out_parts if p))
+            if not joined:
+                raise ValueError("Empty response from script model")
+            return {
+                "text": joined,
+                "model": SCRIPT_MODEL,
+                "mode": req.mode,
+                "tags_used": had_tags,
+            }
+        except HTTPException:
+            raise
+        except Exception as e:
+            raise HTTPException(502, f"Could not refine script right now: {e}") from e
+
+    # mode == "generate"
+    angle = random.choice(_VOXONA_ANGLES)
+    system_msg = (
+        f"You write crisp, natural spoken voice-over lines about Voxona, an AI voice lab with Sarvam AI. "
+        f"Output language: {lang_name}. Write Indic words strictly in native {lang_name} script (keep English words like Voxona, audio, download, voice in Latin letters only where natural). "
+        f"STRICT LENGTH: 1 to 2 short sentences that take 8 to 15 seconds to speak aloud (roughly 95 to 175 characters excluding tags). "
+        f"Tone: warm, clear, natural, and human — like a real studio creator. NO slang spam, NO holidays/Christmas/New Year, NO exaggerated hype. "
+        f"{tag_rule_gen} "
+        f"Return ONLY the spoken line with zero quotes, labels, or explanations."
+    )
+    user_msg = f"Write one crisp 12-second {lang_name} voice line about Voxona focusing on: {angle}."
+    temp = 0.7
+    out_cap = 300
 
     sarvam = get_sarvam_client()
     if sarvam is None:
-        if req.mode == "generate":
-            fallback = _clean_script_output(
-                VOXONA_FALLBACKS.get(req.language, VOXONA_FALLBACKS["en"]),
-                allow_tags=USES_PRO_TAGS,
-                max_chars=out_cap,
-            )
-            return {"text": fallback, "model": "curated", "mode": req.mode, "tags_used": USES_PRO_TAGS}
-        raise HTTPException(503, "Script refiner is not configured on this server.")
+        fallback = _clean_script_output(
+            VOXONA_FALLBACKS.get(req.language, VOXONA_FALLBACKS["en"]),
+            allow_tags=USES_PRO_TAGS,
+            max_chars=out_cap,
+        )
+        return {"text": fallback, "model": "curated", "mode": req.mode, "tags_used": USES_PRO_TAGS}
 
     try:
         resp = sarvam.chat.completions_v2(
@@ -1029,7 +1095,7 @@ def write_or_refine_script(req: ScriptRequest, request: Request):
                 {"role": "user", "content": user_msg},
             ],
             temperature=temp,
-            max_tokens=180 if req.mode == "generate" else 240,
+            max_tokens=180,
             request_options={"timeout_in_seconds": 25},
         )
         content = resp.choices[0].message.content or ""
@@ -1042,15 +1108,13 @@ def write_or_refine_script(req: ScriptRequest, request: Request):
             "mode": req.mode,
             "tags_used": USES_PRO_TAGS,
         }
-    except Exception as e:
-        if req.mode == "generate":
-            fallback = _clean_script_output(
-                VOXONA_FALLBACKS.get(req.language, VOXONA_FALLBACKS["en"]),
-                allow_tags=USES_PRO_TAGS,
-                max_chars=out_cap,
-            )
-            return {"text": fallback, "model": "curated-fallback", "mode": req.mode, "tags_used": USES_PRO_TAGS}
-        raise HTTPException(502, f"Could not refine script right now: {e}") from e
+    except Exception:
+        fallback = _clean_script_output(
+            VOXONA_FALLBACKS.get(req.language, VOXONA_FALLBACKS["en"]),
+            allow_tags=USES_PRO_TAGS,
+            max_chars=out_cap,
+        )
+        return {"text": fallback, "model": "curated-fallback", "mode": req.mode, "tags_used": USES_PRO_TAGS}
 
 
 def _split_tags_and_text(raw: str) -> list[tuple[str, str]]:
