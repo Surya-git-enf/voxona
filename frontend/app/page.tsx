@@ -2,8 +2,9 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { ArrowRight } from "lucide-react";
+import { ArrowDown, ArrowRight } from "lucide-react";
 import { AppHeader } from "@/components/AppHeader";
+import { LetterRiseText, ScrollZoom } from "@/components/ScrollReveal";
 import { VoxonaLogo } from "@/components/VoxonaLogo";
 import { VoxonaTextureWordmark } from "@/components/VoxonaTextureWordmark";
 
@@ -40,6 +41,8 @@ export default function HomePage() {
     };
   }, []);
 
+  const heroReady = !showSplash || splashExiting;
+
   return (
     <div className="min-h-screen flex flex-col">
       {/* Centered pill-rise splash assembling the 14-pill Voxona V mark */}
@@ -61,51 +64,102 @@ export default function HomePage() {
       <AppHeader />
 
       <main className="flex-1">
-        <section className="max-w-xl mx-auto px-4 py-12 sm:py-20 space-y-10">
-          <div className="space-y-3 text-center sm:text-left">
-            <h1 className="sr-only">Voxona</h1>
-            <div className="max-w-[560px] mx-auto sm:mx-0">
-              <VoxonaTextureWordmark />
-            </div>
-            <p className="font-sans text-lg sm:text-xl font-normal text-[var(--ink-muted)] tracking-tight">
-              an AI voice lab
-            </p>
-            <p className="pt-2 text-sm sm:text-base text-[var(--ink-muted)] leading-relaxed animate-fade-in">
-              Generate two Indian-language voices in random order across{" "}
-              <strong className="font-medium text-[var(--ink)]">11 languages</strong>. Rate 5 quick
-              qualities, wipe the snow to reveal the models, and download the take you love.
-            </p>
+        {/* Band 1: Hero wordmark + letter-rise subtitle */}
+        <section className="max-w-xl mx-auto px-4 min-h-[72svh] flex flex-col justify-center py-12 sm:py-16 space-y-4 text-center sm:text-left">
+          <h1 className="sr-only">Voxona</h1>
+          <div className="max-w-[560px] mx-auto sm:mx-0 w-full">
+            <VoxonaTextureWordmark />
           </div>
 
-          <div className="grid grid-cols-3 gap-2 sm:gap-3 border-y border-[var(--border)] py-5 text-center sm:text-left animate-fade-in">
+          <LetterRiseText
+            as="p"
+            text="an AI voice lab"
+            onScroll={false}
+            ready={heroReady}
+            delayMs={80}
+            staggerMs={32}
+            className="font-sans text-lg sm:text-xl font-normal text-[var(--ink-muted)] tracking-tight"
+          />
+
+          <p className="pt-2 text-sm sm:text-base text-[var(--ink-muted)] leading-relaxed animate-fade-in">
+            Generate two Indian-language voices in random order across{" "}
+            <strong className="font-medium text-[var(--ink)]">11 languages</strong>. Rate 5 quick
+            qualities, wipe the snow to reveal the models, and download the take you love.
+          </p>
+
+          <div className="pt-8 flex justify-center sm:justify-start">
+            <span className="inline-flex items-center gap-1.5 font-mono text-[11px] uppercase tracking-[0.18em] text-[var(--ink-soft)]">
+              Scroll to explore
+              <ArrowDown className="h-3.5 w-3.5 animate-bounce" />
+            </span>
+          </div>
+        </section>
+
+        {/* Band 2: Scroll-triggered letter-rise steps + scroll-zoom CTA button */}
+        <section className="max-w-xl mx-auto px-4 pt-6 pb-24 sm:pb-32 space-y-12">
+          <div className="space-y-2 text-center sm:text-left">
+            <LetterRiseText
+              as="h2"
+              text="How it works"
+              staggerMs={28}
+              className="font-serif text-2xl sm:text-3xl font-medium tracking-tight text-[var(--ink)]"
+            />
+            <LetterRiseText
+              as="p"
+              text="Three quick steps from script to clean studio audio."
+              delayMs={120}
+              staggerMs={12}
+              className="text-sm text-[var(--ink-muted)]"
+            />
+          </div>
+
+          <div className="grid grid-cols-3 gap-2 sm:gap-3 border-y border-[var(--border)] py-6 text-center sm:text-left">
             <div className="space-y-1">
               <div className="font-mono text-[11px] text-[var(--accent)] tabular-nums">01</div>
-              <div className="text-base font-semibold text-[var(--ink)]">Generate</div>
+              <LetterRiseText
+                as="div"
+                text="Generate"
+                delayMs={40}
+                staggerMs={28}
+                className="text-base font-semibold text-[var(--ink)]"
+              />
               <p className="text-[11px] text-[var(--ink-soft)] leading-snug">
                 Pick language, voice &amp; text on one screen
               </p>
             </div>
             <div className="space-y-1">
               <div className="font-mono text-[11px] text-[var(--accent)] tabular-nums">02</div>
-              <div className="text-base font-semibold text-[var(--ink)]">Choose</div>
+              <LetterRiseText
+                as="div"
+                text="Choose"
+                delayMs={140}
+                staggerMs={28}
+                className="text-base font-semibold text-[var(--ink)]"
+              />
               <p className="text-[11px] text-[var(--ink-soft)] leading-snug">
                 Hear A vs B with hidden labels &amp; rate 5 stars
               </p>
             </div>
             <div className="space-y-1">
               <div className="font-mono text-[11px] text-[var(--accent)] tabular-nums">03</div>
-              <div className="text-base font-semibold text-[var(--ink)]">Download</div>
+              <LetterRiseText
+                as="div"
+                text="Download"
+                delayMs={240}
+                staggerMs={24}
+                className="text-base font-semibold text-[var(--ink)]"
+              />
               <p className="text-[11px] text-[var(--ink-soft)] leading-snug">
                 Wipe snow to reveal models &amp; save audio
               </p>
             </div>
           </div>
 
-          <div className="space-y-3 animate-fade-in">
+          <ScrollZoom minScale={0.82} className="space-y-3">
             <Link
               href="/generate"
               id="welcome-start-btn"
-              className="w-full inline-flex items-center justify-center gap-2 rounded-2xl bg-[var(--ink)] px-6 py-4 text-base font-medium text-white hover:bg-[var(--accent)] transition-colors"
+              className="w-full inline-flex items-center justify-center gap-2 rounded-2xl bg-[var(--ink)] px-6 py-4 text-base font-medium text-white hover:bg-[var(--accent)] transition-colors shadow-sm"
             >
               Generate free
               <ArrowRight className="h-4 w-4" />
@@ -113,7 +167,7 @@ export default function HomePage() {
             <p className="text-center text-xs text-[var(--ink-soft)]">
               No sign-up required · With Sarvam AI
             </p>
-          </div>
+          </ScrollZoom>
         </section>
       </main>
     </div>
