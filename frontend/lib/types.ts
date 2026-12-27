@@ -120,6 +120,43 @@ export type ModelPairSummary = {
   anchor: string;
   challenger: string;
   count: number;
+  testers?: number;
+};
+
+export type MatchupSummary = {
+  anchor: string;
+  challenger: string;
+  involves_anchor: boolean;
+  count: number;
+  testers: number;
+  anchor_wins: number;
+  challenger_wins: number;
+  ties: number;
+  anchor_win_rate: number;
+  challenger_win_rate: number;
+  tie_rate: number;
+  anchor_overall: number;
+  challenger_overall: number;
+  winner: string | null;
+};
+
+export type LeaderboardModel = {
+  model: string;
+  provider: "sarvam" | "elevenlabs";
+  comparisons: number;
+  wins: number;
+  ties: number;
+  losses: number;
+  win_rate: number;
+} & Record<MetricKey, number>;
+
+export type DashboardOverview = {
+  anchor: string;
+  total_comparisons: number;
+  anchor_comparisons: number;
+  total_testers: number;
+  matchups: MatchupSummary[];
+  models_leaderboard: LeaderboardModel[];
 };
 
 export type LossExample = {
@@ -137,8 +174,12 @@ export type LossExample = {
 };
 
 export type DashboardResponse = GroupStats & {
+  default_anchor?: string;
+  total_comparisons?: number;
+  total_testers?: number;
   active_pair?: { anchor: string; challenger: string };
   pairs?: ModelPairSummary[];
+  overview?: DashboardOverview;
   testers: number;
   winner?: WinnerSummary | null;
   insight: string;

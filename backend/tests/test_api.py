@@ -1014,6 +1014,18 @@ def test_v4_pro_anchor_shuffle_and_historical_pairs(reset_state, monkeypatch):
     dash_pro = client.get("/api/dashboard").json()
     assert dash_pro["active_pair"] == {"anchor": "bulbul:v4-pro", "challenger": "bulbul:v4-flash"}
     assert dash_pro["count"] == 1
+    assert dash_pro["total_comparisons"] == 2
+    assert dash_pro["total_testers"] >= 1
+    ov = dash_pro["overview"]
+    assert ov["total_comparisons"] == 2
+    assert ov["anchor_comparisons"] == 1
+    pair_map = {(m["anchor"], m["challenger"]): m for m in ov["matchups"]}
+    assert pair_map[("bulbul:v4-pro", "bulbul:v4-flash")]["involves_anchor"] is True
+    assert pair_map[("bulbul:v4-pro", "bulbul:v4-flash")]["count"] == 1
+    assert pair_map[("bulbul:v4-flash", "bulbul:v3")]["involves_anchor"] is False
+    assert pair_map[("bulbul:v4-flash", "bulbul:v3")]["count"] == 1
+    lb_models = {row["model"] for row in ov["models_leaderboard"]}
+    assert {"bulbul:v4-pro", "bulbul:v4-flash", "bulbul:v3"}.issubset(lb_models)
 
     dash_hist = client.get(
         "/api/dashboard",

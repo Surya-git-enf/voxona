@@ -1604,9 +1604,107 @@ def dashboard(challenger: str | None = None, anchor: str | None = None):
             pair_order.append(pk)
 
     pairs = [
-        {"anchor": pa, "challenger": pb, "count": pair_counts.get((pa, pb), 0)}
+        {
+            "anchor": pa,
+            "challenger": pb,
+            "count": pair_counts.get((pa, pb), 0),
+            "testers": len(
+                {
+                    c["tester_id"]
+                    for c in submitted
+                    if {c["left_model"], c["right_model"]} == {pa, pb}
+                }
+            ),
+        }
         for pa, pb in pair_order
     ]
+
+    # Build honest cross-matchup overview (each pair stays separate; leaderboard tracks each model's actual runs)
+    all_testers = len({c["tester_id"] for c in submitted})
+    matchups: list[dict] = []
+    for pa, pb in pair_order:
+        pdata = [c for c in submitted if {c["left_model"], c["right_model"]} == {pa, pb}]
+        pn = len(pdata)
+        pa_wins = sum(c["preferred"] == pa for c in pdata)
+        pb_wins = sum(c["preferred"] == pb for c in pdata)
+        ties = sum(c["preferred"] == "none" for c in pdata)
+        pst = stats(pdata, (pa, pb))
+        pa_ov = pst["models"][pa]["overall"]
+        pb_ov = pst["models"][pb]["overall"]
+        if pn == 0:
+            m_winner = None
+        elif pa_wins > pb_wins:
+            m_winner = pa
+        elif pb_wins > pa_wins:
+            m_winner = pb
+        elif pa_ov > pb_ov:
+            m_winner = pa
+        elif pb_ov > pa_ov:
+            m_winner = pb
+        else:
+            m_winner = None
+        matchups.append(
+            {
+                "anchor": pa,
+                "challenger": pb,
+                "involves_anchor": default_anchor in (pa, pb),
+                "count": pn,
+                "testers": len({c["tester_id"] for c in pdata}),
+                "anchor_wins": pa_wins,
+                "challenger_wins": pb_wins,
+                "ties": ties,
+                "anchor_win_rate": round(pa_wins / pn, 4) if pn else 0,
+                "challenger_win_rate": round(pb_wins / pn, 4) if pn else 0,
+                "tie_rate": round(ties / pn, 4) if pn else 0,
+                "anchor_overall": pa_ov,
+                "challenger_overall": pb_ov,
+                "winner": m_winner,
+            }
+        )
+
+    model_ids_seen = sorted(
+        {m for c in submitted for m in (c["left_model"], c["right_model"]) if m}
+    )
+    models_leaderboard: list[dict] = []
+    for m in model_ids_seen:
+        mdata = [c for c in submitted if m in (c["left_model"], c["right_model"])]
+        mn = len(mdata)
+        wins = sum(c["preferred"] == m for c in mdata)
+        ties = sum(c["preferred"] == "none" for c in mdata)
+        losses = mn - wins - ties
+        entry = {
+            "model": m,
+            "provider": "elevenlabs" if m.startswith("eleven_") else "sarvam",
+            "comparisons": mn,
+            "wins": wins,
+            "ties": ties,
+            "losses": losses,
+            "win_rate": round(wins / mn, 4) if mn else 0,
+        }
+        for k in METRICS:
+            vals = [
+                c["ratings"][m][k]
+                for c in mdata
+                if m in c.get("ratings", {}) and k in c["ratings"][m]
+            ]
+            entry[k] = round(sum(vals) / len(vals), 2) if vals else 0
+        models_leaderboard.append(entry)
+    models_leaderboard.sort(
+        key=lambda x: (x["win_rate"], x["overall"], x["comparisons"]),
+        reverse=True,
+    )
+
+    anchor_comparisons = sum(
+        1 for c in submitted if default_anchor in (c["left_model"], c["right_model"])
+    )
+    overview = {
+        "anchor": default_anchor,
+        "total_comparisons": len(submitted),
+        "anchor_comparisons": anchor_comparisons,
+        "total_testers": all_testers,
+        "matchups": matchups,
+        "models_leaderboard": models_leaderboard,
+    }
 
     if anchor and challenger:
         matched = next(
@@ -1711,8 +1809,12 @@ def dashboard(challenger: str | None = None, anchor: str | None = None):
             )
     return {
         **total,
+        "default_anchor": default_anchor,
+        "total_comparisons": len(submitted),
+        "total_testers": all_testers,
         "active_pair": {"anchor": a, "challenger": b},
         "pairs": pairs,
+        "overview": overview,
         "testers": len({c["tester_id"] for c in data}),
         "winner": winner,
         "insight": insight,
