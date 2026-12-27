@@ -92,6 +92,7 @@ export function generateCustomPair(payload: {
   language: string;
   voice: string;
   text: string;
+  category?: string;
   pace?: number;
   pitch?: number;
   loudness?: number;
@@ -103,6 +104,64 @@ export function generateCustomPair(payload: {
     method: "POST",
     body: JSON.stringify(payload),
   });
+}
+
+export type StressTestItem = {
+  id: string;
+  language: string;
+  category: string;
+  label: string;
+  text: string;
+  listen_for: string;
+};
+
+export function fetchStressTests(language: string): Promise<StressTestItem[]> {
+  return request<StressTestItem[]>(
+    `/api/stress-tests?language=${encodeURIComponent(language)}`
+  );
+}
+
+export type MultiLangResultItem = {
+  language: string;
+  name: string;
+  native: string;
+  voice_name: string;
+  translated_text: string;
+  audio_url: string;
+  download_allowed: boolean;
+};
+
+export type MultiLangResponse = {
+  items: MultiLangResultItem[];
+  remaining_today: number;
+  user_daily_limit: number;
+};
+
+export function generateMultiLang(payload: {
+  tester_id: string;
+  text: string;
+  languages: string[];
+  gender: "female" | "male";
+  pace?: number;
+  pitch?: number;
+  loudness?: number;
+  sample_rate?: number;
+}): Promise<MultiLangResponse> {
+  return request<MultiLangResponse>("/api/generate-multilang", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export function fetchBugReport(
+  anchor?: string,
+  challenger?: string
+): Promise<{ anchor: string; count: number; markdown: string }> {
+  const params = new URLSearchParams();
+  if (anchor) params.set("anchor", anchor);
+  if (challenger) params.set("challenger", challenger);
+  const qs = params.toString() ? `?${params.toString()}` : "";
+  return request(`/api/bug-report${qs}`);
 }
 
 export function submitEvaluation(payload: SubmitPayload): Promise<SubmitResponse> {

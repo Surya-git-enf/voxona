@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { AlertTriangle, ArrowRight, RefreshCw, Sparkles, Trophy } from "lucide-react";
+import { AlertTriangle, ArrowRight, Check, Copy, RefreshCw, Sparkles, Trophy } from "lucide-react";
 import {
   Bar,
   BarChart,
@@ -12,7 +12,7 @@ import {
   XAxis,
   YAxis,
 } from "recharts";
-import { fetchDashboard } from "@/lib/api";
+import { fetchBugReport, fetchDashboard } from "@/lib/api";
 import { METRIC_META, type DashboardResponse } from "@/lib/types";
 import { AudioPlayerCard } from "./AudioPlayerCard";
 import { VoxonaLogo } from "./VoxonaLogo";
@@ -27,9 +27,21 @@ export function DashboardView({ onGenerateFree }: DashboardViewProps) {
   const [error, setError] = useState<string | null>(null);
   const [activeAudio, setActiveAudio] = useState("");
   const [listened, setListened] = useState<Record<string, boolean>>({});
+  const [reportCopied, setReportCopied] = useState(false);
   const [selectedPair, setSelectedPair] = useState<{ anchor: string; challenger: string } | null>(
     null
   );
+
+  async function handleCopyReport(anchor?: string, challenger?: string) {
+    try {
+      const res = await fetchBugReport(anchor, challenger);
+      await navigator.clipboard.writeText(res.markdown);
+      setReportCopied(true);
+      window.setTimeout(() => setReportCopied(false), 2200);
+    } catch {
+      // ignore clipboard errors on restricted browsers
+    }
+  }
 
   async function load(challenger?: string, anchor?: string) {
     setLoading(true);
@@ -528,13 +540,31 @@ export function DashboardView({ onGenerateFree }: DashboardViewProps) {
           {/* Real examples where MODEL_A lost */}
           {data.losses && data.losses.length > 0 && (
             <section className="space-y-4">
-              <div>
-                <h2 className="text-lg font-serif font-medium text-[var(--ink)]">
-                  Where <span className="font-mono text-sm">{modelA}</span> lost
-                </h2>
-                <p className="text-xs text-[var(--ink-soft)]">
-                  Up to 3 real anonymized comparisons where testers preferred {modelB}.
-                </p>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h2 className="text-lg font-serif font-medium text-[var(--ink)]">
+                    Where <span className="font-mono text-sm">{modelA}</span> lost
+                  </h2>
+                  <p className="text-xs text-[var(--ink-soft)]">
+                    Up to 3 real anonymous examples where listeners preferred {modelB}.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  id="copy-bug-report-btn"
+                  onClick={() => handleCopyReport(modelA, modelB)}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 py-1.5 text-xs font-medium text-[var(--ink-muted)] hover:border-[var(--ink)] transition-colors cursor-pointer"
+                >
+                  {reportCopied ? (
+                    <>
+                      <Check className="h-3.5 w-3.5 text-[var(--sage)]" /> Copied
+                    </>
+                  ) : (
+                    <>
+                      <Copy className="h-3.5 w-3.5" /> Copy report
+                    </>
+                  )}
+                </button>
               </div>
               <div className="space-y-4">
                 {data.losses.map((loss, idx) => (

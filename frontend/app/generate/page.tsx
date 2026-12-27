@@ -4,7 +4,9 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
   ArrowRight,
+  Bug,
   Check,
+  Globe2,
   Languages,
   Loader2,
   Mic,
@@ -15,15 +17,18 @@ import {
   Wand2,
 } from "lucide-react";
 import { AppHeader } from "@/components/AppHeader";
+import { MultiLangPanel } from "@/components/MultiLangPanel";
 import {
   fetchLanguages,
   fetchNextBenchmark,
   fetchPublicConfig,
+  fetchStressTests,
   fetchVoices,
   generateCustomPair,
   requestScript,
   requestTranslate,
   saveProfile,
+  type StressTestItem,
 } from "@/lib/api";
 import { saveActivePair } from "@/lib/session";
 import {
@@ -50,14 +55,19 @@ const DEFAULT_VOICE_SETTINGS = {
   enablePreprocessing: true,
 };
 
+type StudioMode = "single" | "bughunt" | "multilang";
+
 export default function GeneratePage() {
   const router = useRouter();
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
+  const [mode, setMode] = useState<StudioMode>("single");
   const [testerId, setTesterId] = useState("");
   const [languages, setLanguages] = useState<LanguageInfo[]>(FALLBACK_LANGUAGES);
   const [language, setLanguage] = useState("hi");
   const [voices, setVoices] = useState<VoiceInfo[]>([]);
   const [voice, setVoice] = useState("");
+  const [stressTests, setStressTests] = useState<StressTestItem[]>([]);
+  const [activeStress, setActiveStress] = useState<StressTestItem | null>(null);
   const [displayName, setDisplayName] = useState("");
   const [experienceLevel, setExperienceLevel] = useState("");
   const [showOptionalProfile, setShowOptionalProfile] = useState(false);
@@ -141,6 +151,17 @@ export default function GeneratePage() {
       .finally(() => {
         if (!cancelled) setLoadingVoices(false);
       });
+
+    fetchStressTests(language)
+      .then((list) => {
+        if (cancelled) return;
+        setStressTests(Array.isArray(list) ? list : []);
+        setActiveStress(null);
+      })
+      .catch(() => {
+        if (!cancelled) setStressTests([]);
+      });
+
     return () => {
       cancelled = true;
     };
@@ -281,6 +302,7 @@ export default function GeneratePage() {
         language,
         voice,
         text: trimmed,
+        category: mode === "bughunt" && activeStress ? activeStress.category : "custom",
         pace,
         pitch,
         loudness,
@@ -358,21 +380,85 @@ export default function GeneratePage() {
       <AppHeader />
 
       <main className="flex-1">
-        <form
-          onSubmit={handleGenerateCustom}
-          className="max-w-2xl mx-auto px-4 py-7 sm:py-10 space-y-6 animate-fade-in"
-        >
-          <div className="space-y-1">
-            <h1 className="font-serif text-3xl font-medium tracking-tight text-[var(--ink)]">
-              Generate your voice pair
-            </h1>
-            <p className="text-sm text-[var(--ink-muted)]">
-              Choose a language, pick a voice, type a short line, and hear two takes in random A / B
-              order.
-            </p>
+        <div className="max-w-2xl mx-auto px-4 py-7 sm:py-10 space-y-6 animate-fade-in">
+          <div className="space-y-3">
+            <div className="space-y-1">
+              <h1 className="font-serif text-3xl font-medium tracking-tight text-[var(--ink)]">
+                {mode === "bughunt"
+                  ? "Bug Hunt"
+                  : mode === "multilang"
+                    ? "One line, three languages"
+                    : "Create & compare"}
+              </h1>
+              <p className="text-sm text-[var(--ink-muted)]">
+                {mode === "bughunt"
+                  ? "Tap a tricky line to hear how naturally both voices handle real speech."
+                  : mode === "multilang"
+                    ? "Write once and hear it spoken in up to 3 Indian languages. Counts as 1 daily try."
+                    : "Pick a language and voice, add your line, and hear two takes side by side."}
+              </p>
+            </div>
+
+            <div
+              role="tablist"
+              aria-label="Choose mode"
+              className="grid grid-cols-3 gap-1 rounded-xl bg-[var(--surface-muted)] p-1 border border-[var(--border)]"
+            >
+              {(
+                [
+                  { id: "single", label: "Single", icon: Sparkles },
+                  { id: "bughunt", label: "Bug Hunt", icon: Bug },
+                  { id: "multilang", label: "3 Languages", icon: Globe2 },
+                ] as const
+              ).map((tab) => {
+                const Icon = tab.icon;
+                const active = mode === tab.id;
+                return (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    role="tab"
+                    id={`mode-tab-${tab.id}`}
+                    aria-selected={active}
+                    onClick={() => {
+                      setMode(tab.id);
+                      setError(null);
+                    }}
+                    className={[
+                      "inline-flex items-center justify-center gap-1.5 rounded-lg py-2 px-2 text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap",
+                      active
+                        ? "bg-[var(--surface)] text-[var(--ink)] shadow-xs"
+                        : "text-[var(--ink-muted)] hover:text-[var(--ink)]",
+                    ].join(" ")}
+                  >
+                    <Icon className="h-3.5 w-3.5 shrink-0" />
+                    {tab.label}
+                  </button>
+                );
+              })}
+            </div>
           </div>
 
-          <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4 sm:p-5 space-y-4">
+          {mode === "multilang" ? (
+            <MultiLangPanel
+              testerId={testerId}
+              languages={languages}
+              dailyLimit={dailyLimit}
+              proTagsEnabled={proTagsEnabled}
+              proEmotionTags={proEmotionTags}
+              proSoundTags={proSoundTags}
+              consent={consent}
+              consentSaved={consentSaved}
+              onConsentChange={setConsent}
+              ensureConsentSaved={ensureConsentSaved}
+              pace={pace}
+              pitch={pitch}
+              loudness={loudness}
+              sampleRate={sampleRate}
+            />
+          ) : (
+            <form onSubmit={handleGenerateCustom} className="space-y-6">
+              <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4 sm:p-5 space-y-4">
             {/* 1. Language selector */}
             <div className="space-y-2">
               <label className="text-xs font-semibold uppercase tracking-wide text-[var(--ink-soft)]">
@@ -484,6 +570,54 @@ export default function GeneratePage() {
                 </div>
               )}
             </div>
+
+            {/* Optional 1-tap Bug Hunt challenges */}
+            {mode === "bughunt" && (
+              <div className="space-y-2 pt-3 border-t border-[var(--border)]">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-semibold uppercase tracking-wide text-[var(--ink-soft)]">
+                    Pick a tricky test
+                  </span>
+                  {activeStress && (
+                    <span className="text-[11px] font-medium text-[var(--accent)]">
+                      {activeStress.label}
+                    </span>
+                  )}
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  {stressTests.map((item) => {
+                    const active = activeStress?.id === item.id;
+                    return (
+                      <button
+                        key={item.id}
+                        type="button"
+                        id={`stress-${item.id}`}
+                        onClick={() => {
+                          setActiveStress(item);
+                          setCustomText(item.text);
+                          setScriptModelLabel(null);
+                          setError(null);
+                        }}
+                        className={[
+                          "rounded-full border px-3 py-1.5 text-xs font-medium transition-colors cursor-pointer",
+                          active
+                            ? "border-[var(--accent)] bg-[var(--accent)] text-white"
+                            : "border-[var(--border)] bg-[var(--bg)] text-[var(--ink)] hover:border-[var(--accent)] hover:text-[var(--accent)]",
+                        ].join(" ")}
+                      >
+                        {item.label}
+                      </button>
+                    );
+                  })}
+                </div>
+                {activeStress?.listen_for && (
+                  <p className="rounded-lg bg-[var(--surface-muted)] px-3 py-2 text-xs text-[var(--ink-muted)]">
+                    <strong className="font-semibold text-[var(--ink)]">Listen for:</strong>{" "}
+                    {activeStress.listen_for}
+                  </p>
+                )}
+              </div>
+            )}
 
             {/* 3. Prompt script box */}
             <div className="space-y-2.5 pt-3 border-t border-[var(--border)]">
@@ -867,7 +1001,9 @@ export default function GeneratePage() {
               <p className="w-full text-xs text-[var(--ink-muted)] pt-1">{benchmarkDoneMsg}</p>
             )}
           </div>
-        </form>
+            </form>
+          )}
+        </div>
       </main>
     </div>
   );
