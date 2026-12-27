@@ -1,0 +1,412 @@
+[
+  {
+    "id": "hi-names",
+    "language": "hi",
+    "category": "names",
+    "label": "Names",
+    "text": "श्रीनिवासन और ऋत्विक कल ज्ञानेश्वरी के साथ वाराणसी जाएँगे।",
+    "listen_for": "Clear pronunciation of difficult Indian names and places."
+  },
+  {
+    "id": "hi-numbers",
+    "language": "hi",
+    "category": "numbers",
+    "label": "Numbers & prices",
+    "text": "15 अगस्त को सुबह 7:30 बजे की ट्रेन है, और टिकट ₹1,250 का है।",
+    "listen_for": "Natural reading of dates, clock time, and rupee amounts."
+  },
+  {
+    "id": "hi-codemix",
+    "language": "hi",
+    "category": "code-mixed",
+    "label": "Mixed English",
+    "text": "मेरी meeting cancel हो गई, तो अब मैं बिल्कुल free हूँ, चलो coffee पीते हैं।",
+    "listen_for": "Smooth accent switching between Hindi and everyday English words."
+  },
+  {
+    "id": "hi-whisper",
+    "language": "hi",
+    "category": "emotion-tag",
+    "label": "Whisper",
+    "text": "<whisper> एक बात धीरे से बताऊँ? यह आवाज़ सच में इंसान जैसी लग रही है।",
+    "listen_for": "A soft, genuine whisper instead of normal speaking volume."
+  },
+  {
+    "id": "hi-laugh",
+    "language": "hi",
+    "category": "sound-tag",
+    "label": "Laugh",
+    "text": "<happy> अरे वाह, यह तो कमाल है! [LAUGH] मैंने सोचा भी नहीं था इतना साफ़ होगा।",
+    "listen_for": "A natural laugh at the pause without reading the cue aloud."
+  },
+  {
+    "id": "hi-shift",
+    "language": "hi",
+    "category": "emotion-tag",
+    "label": "Tone shift",
+    "text": "<sad> पहले मुझे लगा कोई अच्छी आवाज़ नहीं मिलेगी। </sad> <happy> पर अब मिल गई।",
+    "listen_for": "A clear shift from disappointed to upbeat mid-line."
+  },
+
+  {
+    "id": "te-names",
+    "language": "te",
+    "category": "names",
+    "label": "Names",
+    "text": "శ్రీనివాసరావు గారు, వెంకటేశ్వర్లు మరియు జ్ఞానేశ్వరి రేపు విజయవాడ వెళుతున్నారు.",
+    "listen_for": "Clean Telugu consonant clusters and place names."
+  },
+  {
+    "id": "te-numbers",
+    "language": "te",
+    "category": "numbers",
+    "label": "Numbers & prices",
+    "text": "జనవరి 15న ఉదయం 8:15 గంటలకు బస్సు ఉంది, టికెట్ ధర ₹1,450.",
+    "listen_for": "Natural Telugu reading of dates, time, and currency."
+  },
+  {
+    "id": "te-codemix",
+    "language": "te",
+    "category": "code-mixed",
+    "label": "Mixed English",
+    "text": "ఈరోజు office meeting చాలా quick గా అయిపోయింది, so బయట tea తాగుదామా?",
+    "listen_for": "Seamless Telugu and English rhythm with natural flow."
+  },
+  {
+    "id": "te-whisper",
+    "language": "te",
+    "category": "emotion-tag",
+    "label": "Whisper",
+    "text": "<whisper> ఒక చిన్న రహస్యం చెప్పనా? ఈ వాయిస్ వింటే నిజంగా షాక్ అవుతావు.",
+    "listen_for": "A genuinely quiet, breathy whisper throughout the line."
+  },
+  {
+    "id": "te-laugh",
+    "language": "te",
+    "category": "sound-tag",
+    "label": "Laugh",
+    "text": "<happy> అరే భలే బాగుందే! [LAUGH] నిజంగా మనిషి మాట్లాడినట్లే ఉంది.",
+    "listen_for": "Natural laughter at the pause with zero spoken cue words."
+  },
+  {
+    "id": "te-shift",
+    "language": "te",
+    "category": "emotion-tag",
+    "label": "Tone shift",
+    "text": "<sad> రోబోట్ లాంటి వాయిస్ వినీ వినీ విసుగొచ్చింది. </sad> <happy> ఇప్పుడే బాగుంది!",
+    "listen_for": "A noticeable change from tired to bright and cheerful."
+  },
+
+  {
+    "id": "ta-names",
+    "language": "ta",
+    "category": "names",
+    "label": "Names",
+    "text": "சுப்ரமணியன் மற்றும் விஸ்வநாதன் நாளை திருச்சிராப்பள்ளி செல்கிறார்கள்.",
+    "listen_for": "Accurate Tamil syllable stress on long traditional names."
+  },
+  {
+    "id": "ta-numbers",
+    "language": "ta",
+    "category": "numbers",
+    "label": "Numbers & prices",
+    "text": "26 ஆம் தேதி காலை 9:45 மணிக்கு ரயில், டிக்கெட் விலை ₹980.",
+    "listen_for": "Smooth Tamil phrasing for dates, times, and prices."
+  },
+  {
+    "id": "ta-codemix",
+    "language": "ta",
+    "category": "code-mixed",
+    "label": "Mixed English",
+    "text": "இன்னிக்கு traffic ரொம்ப heavy, so நான் 15 நிமிஷம் late ஆவேன்.",
+    "listen_for": "Natural Tanglish pacing without stiff pauses."
+  },
+  {
+    "id": "ta-whisper",
+    "language": "ta",
+    "category": "emotion-tag",
+    "label": "Whisper",
+    "text": "<whisper> யாருக்கும் சொல்லாதே, இந்த குரல் ரொம்ப அழகா இருக்கு.",
+    "listen_for": "Soft hushed delivery instead of regular talking tone."
+  },
+  {
+    "id": "ta-laugh",
+    "language": "ta",
+    "category": "sound-tag",
+    "label": "Laugh",
+    "text": "<happy> அட, இது செம்ம சூப்பரா இருக்கே! [LAUGH] உடனே சேவ் பண்ணிட்டேன்.",
+    "listen_for": "Realistic chuckle right after the exclamation."
+  },
+
+  {
+    "id": "kn-names",
+    "language": "kn",
+    "category": "names",
+    "label": "Names",
+    "text": "ವಿಶ್ವೇಶ್ವರಯ್ಯ ಮತ್ತು ಶ್ರೀಕಂಠಪ್ಪ ನಾಳೆ ಮೈಸೂರಿಗೆ ಹೋಗುತ್ತಾರೆ.",
+    "listen_for": "Clear pronunciation of Kannada conjuncts and city names."
+  },
+  {
+    "id": "kn-numbers",
+    "language": "kn",
+    "category": "numbers",
+    "label": "Numbers & prices",
+    "text": "ಬೆಳಗ್ಗೆ 7:30ಕ್ಕೆ ಬಸ್ ಇದೆ, ಟಿಕೆಟ್ ಬೆಲೆ ₹750 ಆಗಿದೆ.",
+    "listen_for": "Natural Kannada reading of time and rupee amounts."
+  },
+  {
+    "id": "kn-codemix",
+    "language": "kn",
+    "category": "code-mixed",
+    "label": "Mixed English",
+    "text": "ಇವತ್ತು meeting ಬೇಗ ಮುಗಿಯಿತು, ಈಗ ಒಂದು cup filter coffee ಕುಡಿಯೋಣ.",
+    "listen_for": "Relaxed Kanglish flow between Kannada and English."
+  },
+  {
+    "id": "kn-laugh",
+    "language": "kn",
+    "category": "sound-tag",
+    "label": "Laugh",
+    "text": "<happy> ಅರೆ, ಇದು ಎಷ್ಟು ಚೆನ್ನಾಗಿದೆ! [LAUGH] ನಿಜಕ್ಕೂ ಮನುಷ್ಯರ ಧ್ವನಿಯಂತಿದೆ.",
+    "listen_for": "Natural laugh without awkward cuts."
+  },
+
+  {
+    "id": "ml-names",
+    "language": "ml",
+    "category": "names",
+    "label": "Names",
+    "text": "പത്മനാഭനും കൃഷ്ണകുമാറും നാളെ തിരുവനന്തപുരത്തേക്ക് പോകും.",
+    "listen_for": "Smooth Malayalam rhythm on long compound names."
+  },
+  {
+    "id": "ml-numbers",
+    "language": "ml",
+    "category": "numbers",
+    "label": "Numbers & prices",
+    "text": "രാവിലെ 6:45ന് ട്രെയിൻ ഉണ്ട്, ടിക്കറ്റ് നിരക്ക് ₹1,120 ആണ്.",
+    "listen_for": "Correct pronunciation of time and rupee price."
+  },
+  {
+    "id": "ml-codemix",
+    "language": "ml",
+    "category": "code-mixed",
+    "label": "Mixed English",
+    "text": "ഇന്ന് office work നേരത്തെ കഴിഞ്ഞു, so നമുക്ക് പുറത്തു പോകാം.",
+    "listen_for": "Natural transition between Malayalam and English words."
+  },
+  {
+    "id": "ml-laugh",
+    "language": "ml",
+    "category": "sound-tag",
+    "label": "Laugh",
+    "text": "<happy> അയ്യോ, ഇത് എത്ര വ്യക്തമാണ്! [LAUGH] കേൾക്കാൻ തന്നെ നല്ല രസം.",
+    "listen_for": "Warm laugh inserted cleanly mid-sentence."
+  },
+
+  {
+    "id": "bn-names",
+    "language": "bn",
+    "category": "names",
+    "label": "Names",
+    "text": "সুব্রত মুখোপাধ্যায় ও ঋতুপর্ণা কাল কলকাতা পৌঁছাবেন।",
+    "listen_for": "Authentic Bengali vowel rounding on surnames."
+  },
+  {
+    "id": "bn-numbers",
+    "language": "bn",
+    "category": "numbers",
+    "label": "Numbers & prices",
+    "text": "সকাল 8:15-এ ট্রেন ছাড়বে, টিকিটের দাম ₹890।",
+    "listen_for": "Natural Bengali pacing on time and prices."
+  },
+  {
+    "id": "bn-codemix",
+    "language": "bn",
+    "category": "code-mixed",
+    "label": "Mixed English",
+    "text": "আজকের meeting দারুণ হলো, এখন একটু coffee খেয়ে বাকিটা শেষ করব।",
+    "listen_for": "Soft Bengali cadence blended with English nouns."
+  },
+  {
+    "id": "bn-laugh",
+    "language": "bn",
+    "category": "sound-tag",
+    "label": "Laugh",
+    "text": "<happy> বাহ, এটা তো দারুণ শোনাচ্ছে! [LAUGH] একদম মানুষের মতো।",
+    "listen_for": "Genuine laugh cue with clean voice recovery."
+  },
+
+  {
+    "id": "gu-names",
+    "language": "gu",
+    "category": "names",
+    "label": "Names",
+    "text": "ધર્મેન્દ્રભાઈ અને ઋષિતા કાલે વડોદરા જવાના છે.",
+    "listen_for": "Clear Gujarati consonants on names and cities."
+  },
+  {
+    "id": "gu-numbers",
+    "language": "gu",
+    "category": "numbers",
+    "label": "Numbers & prices",
+    "text": "સવારે 9:20 ની બસ છે, ટિકિટ ₹640 ની છે.",
+    "listen_for": "Accurate Gujarati time and price delivery."
+  },
+  {
+    "id": "gu-codemix",
+    "language": "gu",
+    "category": "code-mixed",
+    "label": "Mixed English",
+    "text": "આજે traffic બહુ હતો, પણ meeting time પર શરૂ થઈ ગઈ.",
+    "listen_for": "Natural Gujlish rhythm without robotic jumps."
+  },
+  {
+    "id": "gu-laugh",
+    "language": "gu",
+    "category": "sound-tag",
+    "label": "Laugh",
+    "text": "<happy> વાહ, આ અવાજ તો મસ્ત છે! [LAUGH] સાંભળીને મજા આવી ગઈ.",
+    "listen_for": "Warm chuckle blended cleanly into speech."
+  },
+
+  {
+    "id": "mr-names",
+    "language": "mr",
+    "category": "names",
+    "label": "Names",
+    "text": "ज्ञानेश्वर आणि ऋतुजा उद्या छत्रपती संभाजीनगरला जाणार आहेत.",
+    "listen_for": "Authentic Marathi pronunciation on traditional names."
+  },
+  {
+    "id": "mr-numbers",
+    "language": "mr",
+    "category": "numbers",
+    "label": "Numbers & prices",
+    "text": "सकाळी 7:45 ची गाडी आहे आणि तिकीट ₹1,050 चे आहे.",
+    "listen_for": "Natural Marathi number and currency inflection."
+  },
+  {
+    "id": "mr-codemix",
+    "language": "mr",
+    "category": "code-mixed",
+    "label": "Mixed English",
+    "text": "आजची meeting लवकर संपली, आता मस्त चहा घेऊन rest करूया.",
+    "listen_for": "Casual Minglish switching without harsh breaks."
+  },
+  {
+    "id": "mr-laugh",
+    "language": "mr",
+    "category": "sound-tag",
+    "label": "Laugh",
+    "text": "<happy> अरे वा, हा आवाज खूपच भारी आहे! [LAUGH] एकदम नैसर्गिक वाटतोय.",
+    "listen_for": "Clean laugh cue right between sentences."
+  },
+
+  {
+    "id": "pa-names",
+    "language": "pa",
+    "category": "names",
+    "label": "Names",
+    "text": "ਗੁਰਪ੍ਰੀਤ ਸਿੰਘ ਅਤੇ ਹਰਸਿਮਰਨ ਕੱਲ੍ਹ ਅੰਮ੍ਰਿਤਸਰ ਜਾਣਗੇ।",
+    "listen_for": "Natural Punjabi tonal stress on names and city."
+  },
+  {
+    "id": "pa-numbers",
+    "language": "pa",
+    "category": "numbers",
+    "label": "Numbers & prices",
+    "text": "ਸਵੇਰੇ 8:30 ਵਜੇ ਬੱਸ ਹੈ, ਟਿਕਟ ਦੀ ਕੀਮਤ ₹720 ਹੈ।",
+    "listen_for": "Clear Punjabi time and rupee phrasing."
+  },
+  {
+    "id": "pa-codemix",
+    "language": "pa",
+    "category": "code-mixed",
+    "label": "Mixed English",
+    "text": "ਅੱਜ traffic ਬਹੁਤ ਸੀ, ਪਰ meeting ਵਧੀਆ ਰਹੀ।",
+    "listen_for": "Smooth Punjabi-English blend."
+  },
+  {
+    "id": "pa-laugh",
+    "language": "pa",
+    "category": "sound-tag",
+    "label": "Laugh",
+    "text": "<happy> ਵਾਹ ਯਾਰ, ਇਹ ਆਵਾਜ਼ ਤਾਂ ਕਮਾਲ ਦੀ ਐ! [LAUGH] ਬਿਲਕੁਲ ਅਸਲੀ ਲੱਗਦੀ ਐ।",
+    "listen_for": "Lively, natural laughter without clipping."
+  },
+
+  {
+    "id": "od-names",
+    "language": "od",
+    "category": "names",
+    "label": "Names",
+    "text": "ବିଶ୍ୱନାଥ ଏବଂ ଶୁଭସ୍ମିତା ଆସନ୍ତାକାଲି ଭୁବନେଶ୍ୱର ଯିବେ।",
+    "listen_for": "Clear Odia pronunciation on surnames and city."
+  },
+  {
+    "id": "od-numbers",
+    "language": "od",
+    "category": "numbers",
+    "label": "Numbers & prices",
+    "text": "ସକାଳ 6:30 ରେ ଟ୍ରେନ୍ ଅଛି, ଟିକେଟ୍ ଦାମ୍ ₹680।",
+    "listen_for": "Natural Odia pacing on time and price."
+  },
+  {
+    "id": "od-codemix",
+    "language": "od",
+    "category": "code-mixed",
+    "label": "Mixed English",
+    "text": "ଆଜି office କାମ ଶୀଘ୍ର ସରିଲା, ଏବେ ଟିକେ tea ପିଇବା।",
+    "listen_for": "Clean switch between Odia and English words."
+  },
+  {
+    "id": "od-laugh",
+    "language": "od",
+    "category": "sound-tag",
+    "label": "Laugh",
+    "text": "<happy> ବାଃ, ଏହି ସ୍ୱର ତ ବହୁତ ସୁନ୍ଦର! [LAUGH] ସତ ମଣିଷ ଭଳି ଲାଗୁଛି।",
+    "listen_for": "Natural laugh without reading brackets aloud."
+  },
+
+  {
+    "id": "en-names",
+    "language": "en",
+    "category": "names",
+    "label": "Names",
+    "text": "Srinivasan, Hrithik, and Gnaneshwari are flying from Thiruvananthapuram to Bengaluru tomorrow.",
+    "listen_for": "Indian English pronunciation of regional names and cities."
+  },
+  {
+    "id": "en-numbers",
+    "language": "en",
+    "category": "numbers",
+    "label": "Numbers & prices",
+    "text": "Your order #4821 is confirmed for ₹1,250 on 27 December at 9:45 AM.",
+    "listen_for": "Natural Indian English reading of order IDs, rupees, and dates."
+  },
+  {
+    "id": "en-whisper",
+    "language": "en",
+    "category": "emotion-tag",
+    "label": "Whisper",
+    "text": "<whisper> Listen closely. Can you really tell which voice is the newer one?",
+    "listen_for": "Clear quiet whisper that does not drop into silence."
+  },
+  {
+    "id": "en-laugh",
+    "language": "en",
+    "category": "sound-tag",
+    "label": "Laugh",
+    "text": "<happy> Wait, that actually sounded so real! [LAUGH] I had to replay it twice.",
+    "listen_for": "Realistic laugh inserted cleanly at the pause."
+  },
+  {
+    "id": "en-shift",
+    "language": "en",
+    "category": "emotion-tag",
+    "label": "Tone shift",
+    "text": "<sad> I used to redo every voice-over five times. </sad> <happy> Now one take is enough.",
+    "listen_for": "Noticeable emotional shift from tired to delighted."
+  }
+]

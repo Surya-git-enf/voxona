@@ -1044,4 +1044,94 @@ def test_v4_pro_anchor_shuffle_and_historical_pairs(reset_state, monkeypatch):
         importlib.reload(db_mod)
 
 
+def test_bug_hunt_and_multilang(reset_state, monkeypatch):
+    fake_db, fake_sarvam = reset_state
+    client = TestClient(main_mod.app)
+
+    # 1. All 11 languages return curated Bug Hunt stress tests
+    for code in ["hi", "te", "ta", "kn", "ml", "bn", "gu", "mr", "pa", "od", "en"]:
+        r = client.get("/api/stress-tests", params={"language": code})
+        assert r.status_code == 200
+        items = r.json()
+        assert len(items) >= 4
+        assert all({"id", "language", "category", "label", "text", "listen_for"} <= set(i.keys()) for i in items)
+
+    # 2. Bug Hunt category persists onto comparisons row and appears in anonymized /api/bug-report
+    tid = str(uuid.uuid4())
+    g = client.post(
+        "/api/generate",
+        json={
+            "tester_id": tid,
+            "language": "te",
+            "voice": "kavitha-te",
+            "category": "numbers",
+            "text": "జనవరి 15న ₹1,450 టికెట్.",
+        },
+    )
+    assert g.status_code == 200
+    assert g.json()["prompt"]["category"] == "numbers"
+    cid = g.json()["comparison_id"]
+
+    row = next(r for r in fake_db.store["comparisons"] if r["id"] == cid)
+    monkeypatch.setattr(main_mod, "ANCHOR_MODEL", "bulbul:v4-flash")
+    loser_side = "left" if row["left_model"] == "bulbul:v4-flash" else "right"
+    winner_side = "right" if loser_side == "left" else "left"
+    client.post(
+        "/api/submit",
+        json={
+            "comparison_id": cid,
+            "tester_id": tid,
+            "preferred": winner_side,
+            "left": sample_rating(5 if winner_side == "left" else 2),
+            "right": sample_rating(5 if winner_side == "right" else 2),
+            "left_tags": ["number"] if loser_side == "left" else [],
+            "right_tags": ["number"] if loser_side == "right" else [],
+            "note": "secret bug note",
+        },
+    )
+    br = client.get("/api/bug-report", params={"anchor": "bulbul:v4-flash"}).json()
+    assert br["count"] == 1
+    assert "numbers" in br["markdown"]
+    assert "number" in br["markdown"]
+    assert tid not in br["markdown"]
+    assert "secret bug note" not in br["markdown"]
+
+    # 3. 3-Languages translates keeping English cues, synthesizes 3 clips, and counts as ONLY 1 daily try
+    fake_sarvam.translate_calls.clear()
+    fake_sarvam.calls.clear()
+    tid_ml = str(uuid.uuid4())
+    # Ensure ANCHOR_MODEL exists in voices.json for all languages (bulbul:v4-flash)
+    ml = client.post(
+        "/api/generate-multilang",
+        json={
+            "tester_id": tid_ml,
+            "text": "<happy> Welcome to Voxona! [LAUGH]",
+            "languages": ["hi", "te", "ta"],
+            "gender": "female",
+        },
+    )
+    assert ml.status_code == 200
+    body = ml.json()
+    assert len(body["items"]) == 3
+    assert [it["language"] for it in body["items"]] == ["hi", "te", "ta"]
+    assert all("<happy>" in it["translated_text"] and "[LAUGH]" in it["translated_text"] for it in body["items"])
+    # Mayura never received '<happy>' or '[LAUGH]'
+    assert all("<" not in c["input"] and "[" not in c["input"] for c in fake_sarvam.translate_calls)
+    # Counted as ONLY 1 daily job for tid_ml (limit is 2 in test env -> remaining_today == 1)
+    assert body["remaining_today"] == 1
+    jobs_for_ml = [j for j in fake_db.store["custom_jobs"] if j["tester_id"] == tid_ml]
+    assert len(jobs_for_ml) == 1
+
+    # 4. Rejects duplicate-only / <2 languages and tag-only text with 400
+    assert client.post(
+        "/api/generate-multilang",
+        json={"tester_id": tid_ml, "text": "<happy> Hi", "languages": ["hi", "hi"], "gender": "female"},
+    ).status_code == 400
+    assert client.post(
+        "/api/generate-multilang",
+        json={"tester_id": tid_ml, "text": "<happy> [LAUGH]", "languages": ["hi", "te"], "gender": "female"},
+    ).status_code == 400
+
+
+
 

@@ -65,6 +65,8 @@ with open(os.path.join(_BACKEND_DIR, "voices.json"), encoding="utf-8") as f:
     VOICES = json.load(f)
 with open(os.path.join(_BACKEND_DIR, "prompts.json"), encoding="utf-8") as f:
     _PROMPTS = json.load(f)
+with open(os.path.join(_BACKEND_DIR, "stress_tests.json"), encoding="utf-8") as f:
+    STRESS_TESTS = json.load(f)
 VOXONA_FALLBACKS = {
     p["language"]: p["text"] for p in _PROMPTS if p.get("category") == "voxona"
 }
@@ -301,17 +303,40 @@ class Submit(BaseModel):
 SampleRate = Literal[8000, 16000, 22050, 24000, 32000, 44100, 48000]
 
 
+GenCategory = Literal[
+    "custom",
+    "names",
+    "numbers",
+    "code-mixed",
+    "emotion-tag",
+    "sound-tag",
+    "multilang",
+]
+
+
 class GenerateRequest(BaseModel):
     tester_id: UUID
     language: LanguageCode
     voice: str
     text: str = Field(min_length=3, max_length=500)
+    category: GenCategory = "custom"
     pace: float | None = Field(default=None, ge=0.5, le=2.0)
     pitch: float | None = Field(default=None, ge=-0.5, le=0.5)
     loudness: float | None = Field(default=None, ge=0.1, le=2.5)
     temperature: float | None = Field(default=None, ge=0.01, le=1.0)
     sample_rate: SampleRate | None = None
     enable_preprocessing: bool | None = None
+
+
+class MultiLangRequest(BaseModel):
+    tester_id: UUID
+    text: str = Field(min_length=3, max_length=400)
+    languages: list[LanguageCode] = Field(min_length=2, max_length=3)
+    gender: Literal["female", "male"] = "female"
+    pace: float | None = Field(default=None, ge=0.5, le=2.0)
+    pitch: float | None = Field(default=None, ge=-0.5, le=0.5)
+    loudness: float | None = Field(default=None, ge=0.1, le=2.5)
+    sample_rate: SampleRate | None = None
 
 
 class ScriptRequest(BaseModel):
@@ -630,6 +655,22 @@ def languages():
     return LANGUAGES
 
 
+@app.get("/api/stress-tests")
+def stress_tests(language: LanguageCode):
+    return [
+        {
+            "id": item["id"],
+            "language": item["language"],
+            "category": item["category"],
+            "label": item["label"],
+            "text": item["text"],
+            "listen_for": item.get("listen_for", ""),
+        }
+        for item in STRESS_TESTS
+        if item["language"] == language
+    ]
+
+
 @app.get("/api/voices")
 def voices(language: LanguageCode):
     return [
@@ -830,6 +871,57 @@ def _split_tags_and_text(raw: str) -> list[tuple[str, str]]:
     return parts
 
 
+def _translate_preserving_tags(
+    sarvam,
+    raw: str,
+    target_language: str,
+    source_language: str = "auto",
+    speaker_gender: str | None = None,
+) -> tuple[str, str, str]:
+    """Translate spoken text via mayura:v1 while keeping valid English Pro tags verbatim."""
+    src = "auto" if source_language == "auto" else f"{source_language}-IN"
+    dst = f"{target_language}-IN"
+
+    segments = _split_tags_and_text(raw)
+    text_indices = [i for i, (kind, _) in enumerate(segments) if kind == "text"]
+    if not text_indices:
+        raise ValueError("Add spoken words along with any tone or reaction cues.")
+    if len(text_indices) > 6:
+        raise ValueError("Please keep to 6 or fewer tagged sections.")
+
+    detected_src = src
+    out_parts: list[str] = []
+    for kind, val in segments:
+        if kind == "tag":
+            out_parts.append(val)
+            continue
+        kwargs: dict = {
+            "input": val,
+            "source_language_code": src,
+            "target_language_code": dst,
+            "model": TRANSLATE_MODEL,
+            "mode": "modern-colloquial",
+            "request_options": {"timeout_in_seconds": 25},
+        }
+        if speaker_gender in ("Male", "Female"):
+            kwargs["speaker_gender"] = speaker_gender
+        if target_language != "en":
+            kwargs["output_script"] = "spoken-form-in-native"
+
+        resp = sarvam.text.translate(**kwargs)
+        piece = (resp.translated_text or "").strip()
+        if not piece:
+            raise ValueError("Empty translation returned")
+        detected_src = getattr(resp, "source_language_code", detected_src)
+        out_parts.append(piece)
+
+    translated = _normalize_tag_spacing(" ".join(out_parts))
+    if len(translated) > MAX_GEN_CHARS:
+        translated = translated[:MAX_GEN_CHARS]
+        translated = re.sub(r"</?[a-zA-Z]*$|\[/?[a-zA-Z]*$", "", translated).strip()
+    return translated, detected_src, dst
+
+
 @app.post("/api/translate")
 def translate_text(req: TranslateRequest, request: Request):
     check_rate_limit(f"translate:{client_ip(request)}", 20)
@@ -837,63 +929,151 @@ def translate_text(req: TranslateRequest, request: Request):
     if not raw:
         raise HTTPException(400, "Enter some text first to translate.")
     if not has_spoken_words(raw):
-        raise HTTPException(400, "Add spoken words along with any emotion or sound tags before translating.")
+        raise HTTPException(400, "Add spoken words along with any tone or reaction cues.")
 
     sarvam = get_sarvam_client()
     if sarvam is None:
         raise HTTPException(503, "Translator is not configured on this server.")
 
-    src = "auto" if req.source_language == "auto" else f"{req.source_language}-IN"
-    dst = f"{req.target_language}-IN"
-
-    segments = _split_tags_and_text(raw)
-    text_indices = [i for i, (kind, _) in enumerate(segments) if kind == "text"]
-    if not text_indices:
-        raise HTTPException(400, "Add spoken words along with any emotion or sound tags before translating.")
-    if len(text_indices) > 6:
-        # Collapse extra inline splits by keeping only the first 6 spoken chunks
-        raise HTTPException(400, "Too many separate tagged sections — please keep to 6 or fewer.")
-
-    detected_src = src
-    out_parts: list[str] = []
     try:
-        for kind, val in segments:
-            if kind == "tag":
-                out_parts.append(val)
-                continue
-            kwargs: dict = {
-                "input": val,
-                "source_language_code": src,
-                "target_language_code": dst,
-                "model": TRANSLATE_MODEL,
-                "mode": "modern-colloquial",
-                "request_options": {"timeout_in_seconds": 25},
-            }
-            if req.speaker_gender in ("Male", "Female"):
-                kwargs["speaker_gender"] = req.speaker_gender
-            if req.target_language != "en":
-                kwargs["output_script"] = "spoken-form-in-native"
-
-            resp = sarvam.text.translate(**kwargs)
-            piece = (resp.translated_text or "").strip()
-            if not piece:
-                raise ValueError("Empty translation returned")
-            detected_src = getattr(resp, "source_language_code", detected_src)
-            out_parts.append(piece)
-
-        translated = _normalize_tag_spacing(" ".join(out_parts))
-        if len(translated) > MAX_GEN_CHARS:
-            translated = translated[:MAX_GEN_CHARS]
-            translated = re.sub(r"</?[a-zA-Z]*$|\[/?[a-zA-Z]*$", "", translated).strip()
-
+        translated, detected_src, dst = _translate_preserving_tags(
+            sarvam,
+            raw,
+            req.target_language,
+            source_language=req.source_language,
+            speaker_gender=req.speaker_gender,
+        )
         return {
             "text": translated,
             "model": TRANSLATE_MODEL,
             "source_language_code": detected_src,
             "target_language_code": dst,
         }
+    except ValueError as e:
+        raise HTTPException(400, str(e)) from e
     except Exception as e:
         raise HTTPException(502, f"Could not translate text right now: {e}") from e
+
+
+@app.post("/api/generate-multilang")
+def generate_multilang(req: MultiLangRequest, request: Request):
+    """Translate one line into 2-3 Indian languages preserving English cues and synthesize each. Counts as 1 daily try."""
+    check_rate_limit(f"multilang:{client_ip(request)}", 8)
+    raw = req.text.strip()
+    if len(raw) < 3:
+        raise HTTPException(400, "Enter at least 3 characters.")
+    if not has_spoken_words(raw):
+        raise HTTPException(400, "Add spoken words along with any tone or reaction cues.")
+
+    # Preserve order while deduplicating target languages
+    target_langs: list[str] = []
+    for code in req.languages:
+        if code not in target_langs:
+            target_langs.append(code)
+    if len(target_langs) < 2 or len(target_langs) > 3:
+        raise HTTPException(400, "Pick 2 or 3 different languages.")
+
+    sarvam = get_sarvam_client()
+    if sarvam is None:
+        raise HTTPException(503, "Voice generation is not available right now.")
+
+    since = (datetime.now(timezone.utc) - timedelta(hours=24)).isoformat()
+    user_jobs = (
+        db.table("custom_jobs")
+        .select("id")
+        .eq("tester_id", str(req.tester_id))
+        .gte("created_at", since)
+        .execute()
+        .data
+    )
+    if len(user_jobs) >= USER_DAILY_GEN_LIMIT:
+        raise HTTPException(
+            429,
+            f"Daily limit reached ({USER_DAILY_GEN_LIMIT} tries/day). Come back tomorrow or try a ready-made prompt!",
+        )
+    global_jobs = (
+        db.table("custom_jobs")
+        .select("id")
+        .gte("created_at", since)
+        .execute()
+        .data
+    )
+    if len(global_jobs) >= GLOBAL_DAILY_GEN_LIMIT:
+        raise HTTPException(429, "Daily capacity reached right now. Please try again shortly.")
+
+    lang_map = {l["code"]: l for l in LANGUAGES}
+    speaker_gender_title = "Male" if req.gender == "male" else "Female"
+    items: list[dict] = []
+    model_id = ANCHOR_MODEL
+    download_ok = is_download_allowed(model_id)
+
+    try:
+        for code in target_langs:
+            lang_voices = [v for v in VOICES if v["language"] == code]
+            chosen = next(
+                (v for v in lang_voices if v.get("gender", "female").lower() == req.gender),
+                lang_voices[0] if lang_voices else None,
+            )
+            if not chosen or not chosen.get(model_id):
+                raise HTTPException(503, f"No voice ready for {code}.")
+
+            translated, _, _ = _translate_preserving_tags(
+                sarvam,
+                raw,
+                code,
+                source_language="auto",
+                speaker_gender=speaker_gender_title,
+            )
+            audio_bytes = _synth_tts(
+                sarvam,
+                translated,
+                code,
+                model_id,
+                chosen[model_id],
+                gender=req.gender,
+                pace=req.pace,
+                pitch=req.pitch,
+                loudness=req.loudness,
+                sample_rate=req.sample_rate,
+            )
+            fname = f"{uuid.uuid4()}.wav"
+            db.storage.from_("audio").upload(fname, audio_bytes, {"content-type": "audio/wav"})
+            audio_url = db.storage.from_("audio").get_public_url(fname)
+            meta = lang_map.get(code, {"code": code, "name": code.upper(), "native": code.upper()})
+            items.append(
+                {
+                    "language": code,
+                    "name": meta["name"],
+                    "native": meta["native"],
+                    "voice_name": chosen["name"],
+                    "translated_text": translated,
+                    "audio_url": audio_url,
+                    "download_allowed": download_ok,
+                }
+            )
+    except HTTPException:
+        raise
+    except ValueError as e:
+        raise HTTPException(400, str(e)) from e
+    except Exception as e:
+        raise HTTPException(502, f"Couldn't generate right now: {e}") from e
+
+    # Count the entire 3-language run as 1 daily try
+    db.table("custom_jobs").insert(
+        {
+            "tester_id": str(req.tester_id),
+            "comparison_id": None,
+            "language": target_langs[0],
+            "voice": "multilang",
+            "char_count": len(raw),
+        }
+    ).execute()
+
+    return {
+        "items": items,
+        "remaining_today": max(0, USER_DAILY_GEN_LIMIT - len(user_jobs) - 1),
+        "user_daily_limit": USER_DAILY_GEN_LIMIT,
+    }
 
 
 @app.post("/api/profile")
@@ -1108,7 +1288,7 @@ def generate_custom(req: GenerateRequest, request: Request):
                 "prompt_id": None,
                 "voice": req.voice,
                 "language": req.language,
-                "category": "custom",
+                "category": req.category,
                 "custom_text": text,
                 "left_model": left,
                 "right_model": right,
@@ -1133,7 +1313,7 @@ def generate_custom(req: GenerateRequest, request: Request):
     return {
         "done": False,
         "comparison_id": row["id"],
-        "prompt": {"id": None, "language": req.language, "category": "custom", "text": text},
+        "prompt": {"id": None, "language": req.language, "category": req.category, "text": text},
         "left_url": left_url,
         "right_url": right_url,
         "download_unlocked": False,
@@ -1532,6 +1712,59 @@ def dashboard(challenger: str | None = None, anchor: str | None = None):
             for c in data[:20]
         ],
     }
+
+
+@app.get("/api/bug-report")
+def bug_report(challenger: str | None = None, anchor: str | None = None):
+    """Anonymized Markdown summary of anchor-model losses (zero tester IDs or private notes)."""
+    submitted = all_submitted_rows()
+    a = anchor or ANCHOR_MODEL
+    rows = []
+    for c in submitted:
+        models_set = {c["left_model"], c["right_model"]}
+        if a not in models_set or len(models_set) != 2:
+            continue
+        other = next(m for m in models_set if m != a)
+        if challenger and other != challenger:
+            continue
+        if c.get("preferred") != other:
+            continue
+        meta = prompt_meta(c)
+        tags = c.get("tags", {}).get(a, [])
+        rows.append(
+            {
+                "language": meta["language"],
+                "category": meta["category"],
+                "voice": c["voice"],
+                "text": meta["text"],
+                "winner": other,
+                "loser": a,
+                "tags": tags,
+                "a_url": c.get("left_url") if c["left_model"] == a else c.get("right_url"),
+                "b_url": c.get("left_url") if c["left_model"] == other else c.get("right_url"),
+            }
+        )
+
+    lines = [
+        f"# Voxona Beta Report — `{a}` losses",
+        "",
+        f"Total recorded losses: **{len(rows)}** (anonymized, real listener evaluations only)",
+        "",
+    ]
+    if not rows:
+        lines.append("No losses recorded yet for this selection.")
+    for idx, r in enumerate(rows[:10], start=1):
+        tag_str = ", ".join(f"`{t}`" for t in r["tags"]) if r["tags"] else "none"
+        lines.extend(
+            [
+                f"## {idx}. {r['language'].upper()} · {r['category']} · {r['voice']}",
+                f"- **Line:** {r['text']}",
+                f"- **Preferred:** `{r['winner']}` over `{r['loser']}`",
+                f"- **Tags:** {tag_str}",
+                "",
+            ]
+        )
+    return {"anchor": a, "count": len(rows), "markdown": "\n".join(lines).strip()}
 
 
 def safe(v):  # stop spreadsheet formula injection
