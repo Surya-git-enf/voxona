@@ -218,6 +218,40 @@ export function checkPronunciationAccuracy(payload: {
   });
 }
 
+export type DashboardAccuracySample = {
+  submitted_at: string;
+  language: string;
+  voice: string;
+  reference: string;
+  anchor_accuracy: number;
+  challenger_accuracy: number;
+  anchor_transcript: string;
+  challenger_transcript: string;
+};
+
+export type DashboardAccuracyResponse = {
+  anchor: string;
+  challenger: string;
+  stt_model: string;
+  checked_count: number;
+  total_available: number;
+  anchor_avg_accuracy: number | null;
+  challenger_avg_accuracy: number | null;
+  more_accurate: string | null;
+  samples: DashboardAccuracySample[];
+};
+
+export function fetchDashboardAccuracy(
+  anchor: string,
+  challenger: string,
+  run = false,
+  limit = 3
+): Promise<DashboardAccuracyResponse> {
+  const params = new URLSearchParams({ anchor, challenger, limit: String(limit) });
+  if (run) params.set("run", "true");
+  return request<DashboardAccuracyResponse>(`/api/dashboard-accuracy?${params.toString()}`);
+}
+
 export function fetchBugReport(
   anchor?: string,
   challenger?: string

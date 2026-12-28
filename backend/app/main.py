@@ -1566,41 +1566,32 @@ def transcribe_audio(req: TranscribeRequest, request: Request):
     }
 
 
+_ACCURACY_LOCK = threading.Lock()
+_ACCURACY_CACHE: dict[str, dict] = {}
+
+
 class CheckAccuracyRequest(BaseModel):
     comparison_id: UUID
     tester_id: UUID
 
 
-@app.post("/api/check-accuracy")
-def check_pronunciation_accuracy(req: CheckAccuracyRequest, request: Request):
-    """Post-submit round-trip pronunciation check using Sarvam Saaras v4 on both Voice A and B."""
-    check_rate_limit(f"acc:{client_ip(request)}", 15)
-    res = (
-        db.table("comparisons")
-        .select("*, prompts(language, category, text)")
-        .eq("id", str(req.comparison_id))
-        .limit(1)
-        .execute()
-    )
-    if not res.data:
-        raise HTTPException(404, "Comparison not found.")
-    row = res.data[0]
-    if str(row.get("tester_id")) != str(req.tester_id) or not row.get("submitted_at"):
-        raise HTTPException(403, "Submit your blind evaluation before checking accuracy.")
+def _run_pair_accuracy_check(sarvam, row: dict) -> dict:
+    """Run (or return cached) Saaras v4 round-trip pronunciation check for a submitted comparison."""
+    cid = str(row["id"])
+    with _ACCURACY_LOCK:
+        cached = _ACCURACY_CACHE.get(cid)
+    if cached:
+        return cached
 
     meta = prompt_meta(row)
     reference = _plain_spoken_reference(meta.get("text", ""))
     if not reference:
-        raise HTTPException(400, "No reference text available for this comparison.")
+        raise ValueError("No reference text available for this comparison.")
 
     left_url = row.get("left_url")
     right_url = row.get("right_url")
     if not left_url or not right_url:
-        raise HTTPException(404, "Audio clips unavailable for accuracy check.")
-
-    sarvam = get_sarvam_client()
-    if sarvam is None:
-        raise HTTPException(503, "Pronunciation check is not available right now.")
+        raise FileNotFoundError("Audio clips unavailable for accuracy check.")
 
     lang_raw = (meta.get("language") or "unknown").strip().lower()
     valid_codes = {l["code"] for l in LANGUAGES}
@@ -1626,11 +1617,8 @@ def check_pronunciation_accuracy(req: CheckAccuracyRequest, request: Request):
             **scores,
         }
 
-    try:
-        left_res = _eval_side(left_url, row["left_model"])
-        right_res = _eval_side(right_url, row["right_model"])
-    except Exception as e:
-        raise HTTPException(502, f"Couldn't check pronunciation right now: {e}") from e
+    left_res = _eval_side(left_url, row["left_model"])
+    right_res = _eval_side(right_url, row["right_model"])
 
     if left_res["accuracy"] > right_res["accuracy"]:
         more_accurate = "left"
@@ -1639,13 +1627,135 @@ def check_pronunciation_accuracy(req: CheckAccuracyRequest, request: Request):
     else:
         more_accurate = "tie"
 
-    return {
+    payload = {
+        "comparison_id": cid,
+        "submitted_at": row.get("submitted_at"),
+        "voice": row.get("voice"),
         "reference": reference,
         "language": lang_raw,
         "stt_model": STT_MODEL,
         "left": left_res,
         "right": right_res,
         "more_accurate": more_accurate,
+    }
+    with _ACCURACY_LOCK:
+        _ACCURACY_CACHE[cid] = payload
+    return payload
+
+
+@app.post("/api/check-accuracy")
+def check_pronunciation_accuracy(req: CheckAccuracyRequest, request: Request):
+    """Post-submit round-trip pronunciation check using Sarvam Saaras v4 on both Voice A and B."""
+    check_rate_limit(f"acc:{client_ip(request)}", 15)
+    res = (
+        db.table("comparisons")
+        .select("*, prompts(language, category, text)")
+        .eq("id", str(req.comparison_id))
+        .limit(1)
+        .execute()
+    )
+    if not res.data:
+        raise HTTPException(404, "Comparison not found.")
+    row = res.data[0]
+    if str(row.get("tester_id")) != str(req.tester_id) or not row.get("submitted_at"):
+        raise HTTPException(403, "Submit your blind evaluation before checking accuracy.")
+
+    sarvam = get_sarvam_client()
+    if sarvam is None:
+        raise HTTPException(503, "Pronunciation check is not available right now.")
+
+    try:
+        return _run_pair_accuracy_check(sarvam, row)
+    except ValueError as e:
+        raise HTTPException(400, str(e)) from e
+    except FileNotFoundError as e:
+        raise HTTPException(404, str(e)) from e
+    except Exception as e:
+        raise HTTPException(502, f"Couldn't check pronunciation right now: {e}") from e
+
+
+@app.get("/api/dashboard-accuracy")
+def dashboard_pronunciation_accuracy(
+    request: Request,
+    anchor: str | None = None,
+    challenger: str | None = None,
+    limit: int = 3,
+    run: bool = False,
+):
+    """Anonymized Saaras v4 pronunciation match summary for a single 2-model pair on /dashboard."""
+    check_rate_limit(f"dashacc:{client_ip(request)}", 20)
+    a = anchor or ANCHOR_MODEL
+    b = challenger or (CHALLENGER_MODELS[0] if CHALLENGER_MODELS else MODELS[1])
+    cap = max(1, min(5, limit))
+
+    submitted = all_submitted_rows()
+    pair_rows = [
+        c
+        for c in submitted
+        if {c.get("left_model"), c.get("right_model")} == {a, b}
+        and c.get("left_url")
+        and c.get("right_url")
+        and _plain_spoken_reference(prompt_meta(c).get("text", ""))
+    ]
+
+    samples: list[dict] = []
+    if run:
+        sarvam = get_sarvam_client()
+        if sarvam is None:
+            raise HTTPException(503, "Pronunciation check is not available right now.")
+        to_check = pair_rows[:cap]
+        for row in to_check:
+            try:
+                res = _run_pair_accuracy_check(sarvam, row)
+                samples.append(res)
+            except Exception:
+                continue
+    else:
+        with _ACCURACY_LOCK:
+            for row in pair_rows:
+                cached = _ACCURACY_CACHE.get(str(row["id"]))
+                if cached:
+                    samples.append(cached)
+
+    # Remap left/right cleanly onto (anchor, challenger) without exposing tester_id or note
+    anchor_scores: list[float] = []
+    challenger_scores: list[float] = []
+    public_samples: list[dict] = []
+    for s in samples[:5]:
+        left_m = s["left"]["model"]
+        a_side = s["left"] if left_m == a else s["right"]
+        b_side = s["right"] if left_m == a else s["left"]
+        anchor_scores.append(a_side["accuracy"])
+        challenger_scores.append(b_side["accuracy"])
+        public_samples.append(
+            {
+                "submitted_at": s.get("submitted_at"),
+                "language": s.get("language"),
+                "voice": s.get("voice"),
+                "reference": s.get("reference"),
+                "anchor_accuracy": a_side["accuracy"],
+                "challenger_accuracy": b_side["accuracy"],
+                "anchor_transcript": a_side["transcript"],
+                "challenger_transcript": b_side["transcript"],
+            }
+        )
+
+    a_avg = round(sum(anchor_scores) / len(anchor_scores), 1) if anchor_scores else None
+    b_avg = round(sum(challenger_scores) / len(challenger_scores), 1) if challenger_scores else None
+    more_accurate = None
+    if a_avg is not None and b_avg is not None:
+        more_accurate = a if a_avg > b_avg else b if b_avg > a_avg else "tie"
+
+    return {
+        "anchor": a,
+        "challenger": b,
+        "stt_model": STT_MODEL,
+        "checked_count": len(public_samples),
+        "total_available": len(pair_rows),
+        "anchor_avg_accuracy": a_avg,
+        "challenger_avg_accuracy": b_avg,
+        "more_accurate": more_accurate,
+        "samples": public_samples,
     }
 
 

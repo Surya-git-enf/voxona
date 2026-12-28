@@ -1364,6 +1364,19 @@ def test_saaras_transcribe_and_accuracy_check(reset_state, monkeypatch):
     assert body["left"]["accuracy"] == 100.0
     assert body["right"]["accuracy"] < 80.0
 
+    # Cached result is served immediately by /api/dashboard-accuracy with zero tester_id leakage
+    row = next(r for r in fake_db.store["comparisons"] if r["id"] == cid)
+    da = client.get(
+        "/api/dashboard-accuracy",
+        params={"anchor": row["left_model"], "challenger": row["right_model"]},
+    )
+    assert da.status_code == 200
+    dbody = da.json()
+    assert dbody["checked_count"] == 1
+    assert dbody["anchor_avg_accuracy"] == 100.0
+    assert dbody["more_accurate"] == row["left_model"]
+    assert tid not in str(dbody)
+
 
 
 
