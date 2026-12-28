@@ -47,8 +47,8 @@
   {"id":"manas-od","name":"Manas","language":"od","gender":"male","style":"Customer Care","emotion":"Friendly","bulbul:v4-pro":"ratan_hi_customer_expressive","bulbul:v4-flash":"manas_or_customer","bulbul:v3":"rahul"},
   {"id":"niranjan-od","name":"Niranjan","language":"od","gender":"male","style":"Companion","emotion":"Calm","bulbul:v4-pro":"shubh_en_narration_gentle","bulbul:v4-flash":"niranjan_or_companion","bulbul:v3":"anand"},
 
-  {"id":"simran-en","name":"Simran","language":"en","gender":"female","style":"Conversational","emotion":"Natural","bulbul:v4-pro":"simran_en_conversation","bulbul:v4-flash":"simran_en_conversation","bulbul:v3":"simran"},
+  {"id":"simran-en","name":"Simran","language":"en","gender":"female","style":"Clear Narration","emotion":"Crisp","bulbul:v4-pro":"simran_en_narration","bulbul:v4-flash":"simran_en_narration","bulbul:v3":"simran"},
   {"id":"ishita-en","name":"Ishita","language":"en","gender":"female","style":"Customer Care","emotion":"Warm","bulbul:v4-pro":"ishita_en_customer","bulbul:v4-flash":"ishita_en_customer","bulbul:v3":"ishita"},
-  {"id":"shubh-en","name":"Shubh","language":"en","gender":"male","style":"Gentle Narration","emotion":"Warm","bulbul:v4-pro":"shubh_en_narration_gentle","bulbul:v4-flash":"shubh_en_narration_gentle","bulbul:v3":"shubh"},
-  {"id":"dev-en","name":"Dev","language":"en","gender":"male","style":"Conversational","emotion":"Natural","bulbul:v4-pro":"dev_en_conversational","bulbul:v4-flash":"dev_en_conversational","bulbul:v3":"dev"}
+  {"id":"shubh-en","name":"Shubh","language":"en","gender":"male","style":"Studio Narration","emotion":"Clear","bulbul:v4-pro":"shubh_en_narration","bulbul:v4-flash":"shubh_en_narration","bulbul:v3":"shubh"},
+  {"id":"dev-en","name":"Dev","language":"en","gender":"male","style":"Documentary","emotion":"Crisp","bulbul:v4-pro":"girish_en_documentary","bulbul:v4-flash":"girish_en_documentary","bulbul:v3":"dev"}
 ]

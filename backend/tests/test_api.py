@@ -383,7 +383,7 @@ def test_generate_blind_eval_download_gate_and_credits(reset_state):
         assert kw["speech_sample_rate"] == 48000
         assert kw["enable_preprocessing"] is True
         assert kw["pace"] == 1.0
-        assert kw["temperature"] == 0.65
+        assert kw["temperature"] == 0.45
 
     cid = body["comparison_id"]
 
@@ -1376,6 +1376,74 @@ def test_saaras_transcribe_and_accuracy_check(reset_state, monkeypatch):
     assert dbody["anchor_avg_accuracy"] == 100.0
     assert dbody["more_accurate"] == row["left_model"]
     assert tid not in str(dbody)
+
+
+def test_dashboard_fairness_rules(reset_state, monkeypatch):
+    fake_db, _ = reset_state
+    client = TestClient(main_mod.app)
+    monkeypatch.setattr(main_mod, "ANCHOR_MODEL", "bulbul:v4-pro")
+    monkeypatch.setattr(main_mod, "CHALLENGER_MODELS", ["bulbul:v4-flash"])
+
+    # 1. Both rated low (<= 2.0/5) -> no trophy winner crowned ("both_low")
+    fake_db.store["comparisons"].append(
+        {
+            "id": str(uuid.uuid4()),
+            "tester_id": str(uuid.uuid4()),
+            "prompt_id": None,
+            "language": "en",
+            "category": "custom",
+            "custom_text": "Low score test",
+            "voice": "simran-en",
+            "left_model": "bulbul:v4-pro",
+            "right_model": "bulbul:v4-flash",
+            "preferred": "bulbul:v4-pro",
+            "submitted_at": "2026-12-28T01:00:00+00:00",
+            "ratings": {
+                "bulbul:v4-pro": sample_rating(2),
+                "bulbul:v4-flash": sample_rating(1),
+            },
+            "tags": {"bulbul:v4-pro": [], "bulbul:v4-flash": []},
+        }
+    )
+    d_low = client.get("/api/dashboard").json()
+    assert d_low["winner"]["model"] is None
+    assert d_low["winner"]["based_on"] == "both_low"
+    assert "below 2.8" in d_low["winner"]["reason"]
+
+    # 2. Split verdict: v4-flash has higher win_rate (2/3 picks) while v4-pro has higher overall stars
+    fake_db.store["comparisons"].clear()
+    rows = [
+        ("bulbul:v4-flash", 3, 4),
+        ("bulbul:v4-flash", 3, 4),
+        ("bulbul:v4-pro", 5, 2),
+    ]
+    for idx, (pref, pro_star, flash_star) in enumerate(rows):
+        fake_db.store["comparisons"].append(
+            {
+                "id": str(uuid.uuid4()),
+                "tester_id": str(uuid.uuid4()),
+                "prompt_id": None,
+                "language": "en",
+                "category": "custom",
+                "custom_text": f"Split test {idx}",
+                "voice": "simran-en",
+                "left_model": "bulbul:v4-pro",
+                "right_model": "bulbul:v4-flash",
+                "preferred": pref,
+                "submitted_at": f"2026-12-28T02:0{idx}:00+00:00",
+                "ratings": {
+                    "bulbul:v4-pro": sample_rating(pro_star),
+                    "bulbul:v4-flash": sample_rating(flash_star),
+                },
+                "tags": {"bulbul:v4-pro": [], "bulbul:v4-flash": []},
+            }
+        )
+    d_split = client.get("/api/dashboard").json()
+    assert d_split["winner"]["model"] is None
+    assert d_split["winner"]["based_on"] == "split"
+    assert "direct picks" in d_split["winner"]["reason"]
+    assert "star average" in d_split["winner"]["reason"]
+
 
 
 

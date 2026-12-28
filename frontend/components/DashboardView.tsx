@@ -177,29 +177,31 @@ export function DashboardView({ onGenerateFree }: DashboardViewProps) {
     data.count === 0
       ? null
       : data.winner ||
-        (aWr > bWr
+        (Math.max(aOv, bOv) < 2.8
           ? {
-              model: modelA,
-              runner_up: modelB,
+              model: null,
+              runner_up: null,
               win_rate: aWr,
               runner_up_win_rate: bWr,
               avg_overall: aOv,
               runner_up_overall: bOv,
               tied: false,
-              based_on: "win_rate" as const,
+              based_on: "both_low" as const,
+              reason: `Both models averaged below 2.8/5 overall (${modelA}: ${aOv.toFixed(2)}/5, ${modelB}: ${bOv.toFixed(2)}/5), so no winner is crowned yet.`,
             }
-          : bWr > aWr
+          : (aWr > bWr && bOv > aOv) || (bWr > aWr && aOv > bOv)
             ? {
-                model: modelB,
-                runner_up: modelA,
-                win_rate: bWr,
-                runner_up_win_rate: aWr,
-                avg_overall: bOv,
-                runner_up_overall: aOv,
+                model: null,
+                runner_up: null,
+                win_rate: aWr,
+                runner_up_win_rate: bWr,
+                avg_overall: aOv,
+                runner_up_overall: bOv,
                 tied: false,
-                based_on: "win_rate" as const,
+                based_on: "split" as const,
+                reason: `${aWr > bWr ? modelA : modelB} has more direct picks (${Math.round(Math.max(aWr, bWr) * 100)}%), while ${aOv > bOv ? modelA : modelB} has the higher star average (${Math.max(aOv, bOv).toFixed(2)} vs ${Math.min(aOv, bOv).toFixed(2)}/5).`,
               }
-            : aOv > bOv
+            : aWr > bWr
               ? {
                   model: modelA,
                   runner_up: modelB,
@@ -208,9 +210,9 @@ export function DashboardView({ onGenerateFree }: DashboardViewProps) {
                   avg_overall: aOv,
                   runner_up_overall: bOv,
                   tied: false,
-                  based_on: "overall" as const,
+                  based_on: "win_rate" as const,
                 }
-              : bOv > aOv
+              : bWr > aWr
                 ? {
                     model: modelB,
                     runner_up: modelA,
@@ -219,18 +221,40 @@ export function DashboardView({ onGenerateFree }: DashboardViewProps) {
                     avg_overall: bOv,
                     runner_up_overall: aOv,
                     tied: false,
-                    based_on: "overall" as const,
+                    based_on: "win_rate" as const,
                   }
-                : {
-                    model: null,
-                    runner_up: null,
-                    win_rate: aWr,
-                    runner_up_win_rate: bWr,
-                    avg_overall: aOv,
-                    runner_up_overall: bOv,
-                    tied: true,
-                    based_on: "tie" as const,
-                  });
+                : aOv > bOv
+                  ? {
+                      model: modelA,
+                      runner_up: modelB,
+                      win_rate: aWr,
+                      runner_up_win_rate: bWr,
+                      avg_overall: aOv,
+                      runner_up_overall: bOv,
+                      tied: false,
+                      based_on: "overall" as const,
+                    }
+                  : bOv > aOv
+                    ? {
+                        model: modelB,
+                        runner_up: modelA,
+                        win_rate: bWr,
+                        runner_up_win_rate: aWr,
+                        avg_overall: bOv,
+                        runner_up_overall: aOv,
+                        tied: false,
+                        based_on: "overall" as const,
+                      }
+                    : {
+                        model: null,
+                        runner_up: null,
+                        win_rate: aWr,
+                        runner_up_win_rate: bWr,
+                        avg_overall: aOv,
+                        runner_up_overall: bOv,
+                        tied: true,
+                        based_on: "tie" as const,
+                      });
 
   const categoryData = Object.entries(data.categories).map(([cat, st]) => ({
     name: cat,
@@ -363,35 +387,62 @@ export function DashboardView({ onGenerateFree }: DashboardViewProps) {
         </div>
       </div>
 
-      {/* Prominent "Best model so far" hero banner */}
+      {/* Honest leader / split / both-low verdict card */}
       {leader && (
         <div
           id="dashboard-leader-card"
-          className="rounded-2xl border border-[var(--accent)]/30 bg-[var(--surface)] p-5 sm:p-6 shadow-xs space-y-4"
+          className={[
+            "rounded-2xl border bg-[var(--surface)] p-5 sm:p-6 shadow-xs space-y-4",
+            leader.based_on === "both_low" || leader.based_on === "split"
+              ? "border-[var(--border-strong)]"
+              : "border-[var(--accent)]/30",
+          ].join(" ")}
         >
           <div className="flex flex-wrap items-start justify-between gap-4">
             <div className="space-y-1.5">
-              <div className="inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-[var(--accent)]">
-                <Trophy className="h-3.5 w-3.5" />
-                {leader.tied
-                  ? "Dead heat right now"
-                  : data.preliminary
-                    ? "Currently leading (preliminary)"
-                    : "Best model by listener votes"}
+              <div
+                className={[
+                  "inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide",
+                  leader.based_on === "both_low"
+                    ? "text-[var(--amber)]"
+                    : leader.based_on === "split"
+                      ? "text-[var(--ink-muted)]"
+                      : "text-[var(--accent)]",
+                ].join(" ")}
+              >
+                {leader.based_on === "both_low" || leader.based_on === "split" ? (
+                  <AlertTriangle className="h-3.5 w-3.5" />
+                ) : (
+                  <Trophy className="h-3.5 w-3.5" />
+                )}
+                {leader.based_on === "both_low"
+                  ? "No winner — both rated low"
+                  : leader.based_on === "split"
+                    ? "Split verdict — no clear leader"
+                    : leader.tied
+                      ? "Dead heat right now"
+                      : data.preliminary
+                        ? "Currently leading (preliminary)"
+                        : "Best model by listener votes"}
               </div>
               <div className="font-mono text-2xl sm:text-3xl font-semibold tracking-tight text-[var(--ink)]">
-                {leader.tied ? `${modelA} & ${modelB}` : leader.model}
+                {leader.model || `${shortModelLabel(modelA)} vs ${shortModelLabel(modelB)}`}
               </div>
-              <p className="text-xs text-[var(--ink-muted)]">
-                {leader.tied
-                  ? `Tied at ${Math.round(leader.win_rate * 100)}% wins and ${leader.avg_overall.toFixed(2)}/5 overall across ${data.count} reviews.`
-                  : leader.based_on === "overall"
-                    ? `Win rates are tied (${Math.round(leader.win_rate * 100)}% each), leading on overall score (${leader.avg_overall.toFixed(2)} vs ${leader.runner_up_overall.toFixed(2)} out of 5).`
-                    : `Ahead of ${leader.runner_up} with ${Math.round(leader.win_rate * 100)}% vs ${Math.round(leader.runner_up_win_rate * 100)}% wins and ${leader.avg_overall.toFixed(2)}/5 overall.`}
+              <p className="text-xs text-[var(--ink-muted)] leading-relaxed">
+                {leader.reason ||
+                  (leader.tied
+                    ? `Tied at ${Math.round(leader.win_rate * 100)}% wins and ${leader.avg_overall.toFixed(2)}/5 overall across ${data.count} reviews.`
+                    : leader.based_on === "overall"
+                      ? `Win rates are tied (${Math.round(leader.win_rate * 100)}% each), leading on overall score (${leader.avg_overall.toFixed(2)} vs ${leader.runner_up_overall.toFixed(2)} out of 5).`
+                      : `Ahead of ${leader.runner_up} with ${Math.round(leader.win_rate * 100)}% vs ${Math.round(leader.runner_up_win_rate * 100)}% wins and ${leader.avg_overall.toFixed(2)}/5 overall.`)}
+              </p>
+              <p className="text-[11px] text-[var(--ink-soft)]">
+                Fairness rule: a leader is shown only when direct picks and star ratings agree and
+                average at least 2.8/5.
               </p>
             </div>
 
-            {!leader.tied && (
+            {leader.model && !leader.tied ? (
               <div className="flex items-center gap-4 rounded-xl bg-[var(--accent-soft)] px-4 py-3 shrink-0">
                 <div className="text-center">
                   <div className="font-mono text-2xl font-semibold tabular-nums text-[var(--accent)]">
@@ -408,6 +459,26 @@ export function DashboardView({ onGenerateFree }: DashboardViewProps) {
                   </div>
                   <div className="text-[10px] uppercase tracking-wide text-[var(--ink-muted)]">
                     Avg / 5
+                  </div>
+                </div>
+              </div>
+            ) : (
+              <div className="flex items-center gap-4 rounded-xl bg-[var(--surface-muted)] px-4 py-3 shrink-0">
+                <div className="text-center">
+                  <div className="font-mono text-lg font-semibold tabular-nums text-[var(--accent)]">
+                    {aOv.toFixed(1)}/5
+                  </div>
+                  <div className="text-[10px] font-mono text-[var(--ink-muted)]">
+                    {shortModelLabel(modelA)}
+                  </div>
+                </div>
+                <div className="h-8 w-px bg-[var(--border-strong)]" />
+                <div className="text-center">
+                  <div className="font-mono text-lg font-semibold tabular-nums text-[var(--ink)]">
+                    {bOv.toFixed(1)}/5
+                  </div>
+                  <div className="text-[10px] font-mono text-[var(--ink-muted)]">
+                    {shortModelLabel(modelB)}
                   </div>
                 </div>
               </div>

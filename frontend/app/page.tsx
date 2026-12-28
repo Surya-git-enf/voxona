@@ -33,11 +33,11 @@ export default function HomePage() {
       return;
     }
 
-    const exitTimer = window.setTimeout(() => setSplashExiting(true), 1350);
-    const hideTimer = window.setTimeout(() => setShowSplash(false), 1800);
+    const exitTimer = window.setTimeout(() => setSplashExiting(true), 850);
+    const doneTimer = window.setTimeout(() => setShowSplash(false), 1150);
     return () => {
       window.clearTimeout(exitTimer);
-      window.clearTimeout(hideTimer);
+      window.clearTimeout(doneTimer);
     };
   }, []);
 
@@ -64,8 +64,8 @@ export default function HomePage() {
       <AppHeader />
 
       <main className="flex-1">
-        {/* Band 1: Hero wordmark + letter-rise subtitle */}
-        <section className="max-w-xl mx-auto px-4 min-h-[66svh] flex flex-col justify-center py-12 sm:py-16 space-y-4 text-center sm:text-left">
+        {/* Band 1: Hero wordmark + letter-rise subtitle + above-the-fold actions */}
+        <section className="max-w-xl mx-auto px-4 min-h-[62svh] flex flex-col justify-center py-10 sm:py-16 space-y-5 text-center sm:text-left">
           <h1 className="sr-only">Voxona</h1>
           <div className="max-w-[560px] mx-auto sm:mx-0 w-full">
             <VoxonaTextureWordmark />
@@ -81,11 +81,29 @@ export default function HomePage() {
             className="font-sans text-lg sm:text-xl font-normal text-[var(--ink-muted)] tracking-tight"
           />
 
-          <p className="pt-2 text-sm sm:text-base text-[var(--ink-muted)] leading-relaxed animate-fade-in">
+          <p className="pt-1 text-sm sm:text-base text-[var(--ink-muted)] leading-relaxed animate-fade-in">
             Two voices.{" "}
             <strong className="font-medium text-[var(--ink)]">Eleven Indian languages.</strong>{" "}
             Listen closely, choose what sounds human, and keep the audio you love.
           </p>
+
+          <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5 pt-2">
+            <Link
+              href="/generate"
+              id="hero-start-btn"
+              className="inline-flex items-center justify-center gap-2 rounded-2xl bg-[var(--ink)] px-6 py-3.5 text-sm sm:text-base font-medium text-white hover:bg-[var(--accent)] transition-colors shadow-sm"
+            >
+              Generate free
+              <ArrowRight className="h-4 w-4" />
+            </Link>
+            <Link
+              href="/dashboard"
+              id="hero-results-btn"
+              className="inline-flex items-center justify-center gap-2 rounded-2xl border border-[var(--border-strong)] bg-[var(--surface)] px-5 py-3.5 text-sm font-medium text-[var(--ink)] hover:border-[var(--ink)] transition-colors"
+            >
+              See results
+            </Link>
+          </div>
         </section>
 
         {/* Band 2: Scroll-triggered letter-rise steps + scroll-zoom CTA button */}

@@ -236,7 +236,7 @@ export default function EvaluatePage() {
                 {(
                   [
                     { id: "left", label: "Voice A" },
-                    { id: "none", label: "No preference" },
+                    { id: "none", label: "Tie / Neither" },
                     { id: "right", label: "Voice B" },
                   ] as const
                 ).map((opt) => {
@@ -336,6 +336,26 @@ export default function EvaluatePage() {
                 {missingHint}
               </p>
             )}
+
+            {leftRatings.overall !== null &&
+              rightRatings.overall !== null &&
+              preferred !== "" &&
+              ((leftRatings.overall <= 2 &&
+                rightRatings.overall <= 2 &&
+                preferred !== "none") ||
+                (preferred === "left" && rightRatings.overall > leftRatings.overall) ||
+                (preferred === "right" && leftRatings.overall > rightRatings.overall)) && (
+                <p
+                  role="status"
+                  className="rounded-xl border border-[#ebd7a7] bg-[var(--amber-soft)] px-3.5 py-2.5 text-xs text-[var(--amber)] leading-relaxed"
+                >
+                  {leftRatings.overall <= 2 && rightRatings.overall <= 2
+                    ? "Both takes are rated 2★ or lower — consider tapping “Tie / Neither” if neither sounded good."
+                    : preferred === "left"
+                      ? `Heads up: your overall stars favor Voice B (${rightRatings.overall}/5 vs ${leftRatings.overall}/5), while your pick is Voice A.`
+                      : `Heads up: your overall stars favor Voice A (${leftRatings.overall}/5 vs ${rightRatings.overall}/5), while your pick is Voice B.`}
+                </p>
+              )}
 
             {error && <p className="text-sm text-red-700">{error}</p>}
 

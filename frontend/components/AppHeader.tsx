@@ -64,7 +64,7 @@ export function AppHeader({ walletOverride, unlockedOverride }: AppHeaderProps) 
               Generate
             </Link>
           )}
-          {showResults && pathname !== "/dashboard" && (
+          {pathname !== "/dashboard" && (
             <Link
               href="/dashboard"
               id="nav-dashboard-btn"

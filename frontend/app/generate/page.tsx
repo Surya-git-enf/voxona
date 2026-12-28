@@ -51,7 +51,7 @@ const DEFAULT_VOICE_SETTINGS = {
   pace: 1.0,
   pitch: 0.0,
   loudness: 1.0,
-  temperature: 0.65,
+  temperature: 0.45,
   sampleRate: 48000,
   enablePreprocessing: true,
 };
@@ -398,6 +398,20 @@ export default function GeneratePage() {
 
       <main className="flex-1">
         <div className="max-w-2xl mx-auto px-4 py-7 sm:py-10 space-y-6 animate-fade-in">
+          <div className="flex items-center gap-2 text-[11px] font-medium text-[var(--ink-soft)] overflow-x-auto pb-0.5">
+            <span className="inline-flex items-center gap-1 rounded-full bg-[var(--ink)] px-2.5 py-0.5 text-white shrink-0">
+              <span className="font-mono text-[10px]">1</span> Create
+            </span>
+            <span aria-hidden="true">→</span>
+            <span className="inline-flex items-center gap-1 rounded-full border border-[var(--border)] bg-[var(--surface)] px-2.5 py-0.5 shrink-0">
+              <span className="font-mono text-[10px]">2</span> Listen blind
+            </span>
+            <span aria-hidden="true">→</span>
+            <span className="inline-flex items-center gap-1 rounded-full border border-[var(--border)] bg-[var(--surface)] px-2.5 py-0.5 shrink-0">
+              <span className="font-mono text-[10px]">3</span> Reveal &amp; save
+            </span>
+          </div>
+
           <div className="space-y-3">
             <div className="space-y-1">
               <h1 className="font-serif text-3xl font-medium tracking-tight text-[var(--ink)]">
@@ -851,6 +865,40 @@ export default function GeneratePage() {
 
               {showSettings && (
                 <div className="rounded-xl border border-[var(--border)] bg-[var(--bg)] p-3.5 space-y-3.5">
+                  <div className="space-y-1.5">
+                    <div className="text-[11px] font-medium text-[var(--ink-soft)]">
+                      Accent &amp; pronunciation preset
+                    </div>
+                    <div className="grid grid-cols-3 gap-1.5">
+                      {(
+                        [
+                          { id: "clear", label: "Clear", temp: 0.3, paceVal: 0.96 },
+                          { id: "balanced", label: "Balanced", temp: 0.45, paceVal: 1.0 },
+                          { id: "expressive", label: "Expressive", temp: 0.7, paceVal: 1.02 },
+                        ] as const
+                      ).map((preset) => {
+                        const active = Math.abs(temperature - preset.temp) < 0.06;
+                        return (
+                          <button
+                            key={preset.id}
+                            type="button"
+                            onClick={() => {
+                              setTemperature(preset.temp);
+                              setPace(preset.paceVal);
+                            }}
+                            className={[
+                              "rounded-lg border py-1.5 text-xs font-medium transition-colors cursor-pointer",
+                              active
+                                ? "border-[var(--ink)] bg-[var(--ink)] text-white"
+                                : "border-[var(--border)] bg-[var(--surface)] text-[var(--ink-muted)] hover:border-[var(--border-strong)]",
+                            ].join(" ")}
+                          >
+                            {preset.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                     <label className="space-y-1 text-xs">
                       <div className="flex justify-between">

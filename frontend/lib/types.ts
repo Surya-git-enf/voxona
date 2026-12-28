@@ -113,7 +113,8 @@ export type WinnerSummary = {
   avg_overall: number;
   runner_up_overall: number;
   tied: boolean;
-  based_on: "win_rate" | "overall" | "tie";
+  based_on: "win_rate" | "overall" | "tie" | "both_low" | "split";
+  reason?: string;
 };
 
 export type ModelPairSummary = {

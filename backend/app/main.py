@@ -2402,7 +2402,43 @@ def dashboard(challenger: str | None = None, anchor: str | None = None):
     if data:
         a_wr, b_wr = total["models"][a]["win_rate"], total["models"][b]["win_rate"]
         a_ov, b_ov = total["models"][a]["overall"], total["models"][b]["overall"]
-        if a_wr > b_wr:
+        quality_floor = 2.8
+        if max(a_ov, b_ov) < quality_floor:
+            winner = {
+                "model": None,
+                "runner_up": None,
+                "win_rate": round(a_wr, 4),
+                "runner_up_win_rate": round(b_wr, 4),
+                "avg_overall": a_ov,
+                "runner_up_overall": b_ov,
+                "tied": False,
+                "based_on": "both_low",
+                "reason": (
+                    f"Both models averaged below {quality_floor:.1f}/5 overall "
+                    f"({a}: {a_ov:.2f}/5, {b}: {b_ov:.2f}/5), so no winner is crowned yet."
+                ),
+            }
+        elif (a_wr > b_wr and b_ov > a_ov) or (b_wr > a_wr and a_ov > b_ov):
+            pick_leader = a if a_wr > b_wr else b
+            pick_wr = a_wr if a_wr > b_wr else b_wr
+            star_leader = a if a_ov > b_ov else b
+            star_ov = a_ov if a_ov > b_ov else b_ov
+            other_ov = b_ov if a_ov > b_ov else a_ov
+            winner = {
+                "model": None,
+                "runner_up": None,
+                "win_rate": round(a_wr, 4),
+                "runner_up_win_rate": round(b_wr, 4),
+                "avg_overall": a_ov,
+                "runner_up_overall": b_ov,
+                "tied": False,
+                "based_on": "split",
+                "reason": (
+                    f"{pick_leader} has more direct picks ({pick_wr:.0%}), while "
+                    f"{star_leader} has the higher star average ({star_ov:.2f} vs {other_ov:.2f}/5)."
+                ),
+            }
+        elif a_wr > b_wr:
             winner = {
                 "model": a,
                 "runner_up": b,
@@ -2412,6 +2448,7 @@ def dashboard(challenger: str | None = None, anchor: str | None = None):
                 "runner_up_overall": b_ov,
                 "tied": False,
                 "based_on": "win_rate",
+                "reason": f"{a} leads on direct picks ({a_wr:.0%} vs {b_wr:.0%}) with {a_ov:.2f}/5 overall.",
             }
         elif b_wr > a_wr:
             winner = {
@@ -2423,6 +2460,7 @@ def dashboard(challenger: str | None = None, anchor: str | None = None):
                 "runner_up_overall": a_ov,
                 "tied": False,
                 "based_on": "win_rate",
+                "reason": f"{b} leads on direct picks ({b_wr:.0%} vs {a_wr:.0%}) with {b_ov:.2f}/5 overall.",
             }
         elif a_ov > b_ov:
             winner = {
@@ -2434,6 +2472,7 @@ def dashboard(challenger: str | None = None, anchor: str | None = None):
                 "runner_up_overall": b_ov,
                 "tied": False,
                 "based_on": "overall",
+                "reason": f"Direct picks are tied ({a_wr:.0%} each); {a} leads on overall stars ({a_ov:.2f} vs {b_ov:.2f}/5).",
             }
         elif b_ov > a_ov:
             winner = {
@@ -2445,6 +2484,7 @@ def dashboard(challenger: str | None = None, anchor: str | None = None):
                 "runner_up_overall": a_ov,
                 "tied": False,
                 "based_on": "overall",
+                "reason": f"Direct picks are tied ({b_wr:.0%} each); {b} leads on overall stars ({b_ov:.2f} vs {a_ov:.2f}/5).",
             }
         else:
             winner = {
@@ -2456,16 +2496,17 @@ def dashboard(challenger: str | None = None, anchor: str | None = None):
                 "runner_up_overall": b_ov,
                 "tied": True,
                 "based_on": "tie",
+                "reason": f"{a} and {b} are completely tied ({a_wr:.0%} picks, {a_ov:.2f}/5 overall).",
             }
         if gap:
             best, worst = max(gap, key=gap.get), min(gap, key=gap.get)
             lead_text = (
-                f"{winner['model']} leads ({winner['win_rate']:.0%} wins, {winner['avg_overall']:.2f}/5 overall)"
-                if not winner["tied"]
+                winner["reason"]
+                if winner.get("reason")
                 else f"{a} and {b} are tied ({a_wr:.0%} wins each, {a_ov:.2f}/5 overall)"
             )
             insight = (
-                f"{lead_text} across {len(data)} comparisons. "
+                f"{lead_text} Across {len(data)} comparisons, "
                 f"{a} vs {b} gap is highest on {best} ({gap[best]*100:+.0f} pts) "
                 f"and lowest on {worst} ({gap[worst]*100:+.0f} pts)."
             )
