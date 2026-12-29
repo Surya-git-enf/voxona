@@ -995,7 +995,9 @@ export function DashboardView({ onGenerateFree }: DashboardViewProps) {
       {/* Bottom CTA so users can generate another pair right from the end of the dashboard */}
       <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface-muted)] p-5 sm:p-6 flex flex-wrap items-center justify-between gap-4">
         <div className="space-y-0.5">
-          <div className="text-base font-semibold text-[var(--ink)]">Hear your own words</div>
+          <div className="text-base font-semibold text-[var(--ink)]">
+            Hear your own words with different voices
+          </div>
           <p className="text-xs text-[var(--ink-muted)]">
             Create two fresh takes across 11 Indian languages.
           </p>

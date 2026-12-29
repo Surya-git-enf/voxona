@@ -71,7 +71,7 @@ export function AppHeader({ walletOverride, unlockedOverride }: AppHeaderProps) 
               className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border)] bg-[var(--surface)] px-3 py-1 text-xs font-medium text-[var(--ink)] hover:border-[var(--border-strong)] transition-colors"
             >
               <BarChart3 className="h-3.5 w-3.5" />
-              Results
+              Dashboard
             </Link>
           )}
         </nav>

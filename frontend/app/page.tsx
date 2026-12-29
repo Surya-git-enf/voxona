@@ -2,9 +2,9 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { ArrowRight } from "lucide-react";
+import { ArrowRight, BarChart3 } from "lucide-react";
 import { AppHeader } from "@/components/AppHeader";
-import { LetterRiseText, ScrollZoom } from "@/components/ScrollReveal";
+import { LetterRiseText } from "@/components/ScrollReveal";
 import { VoxonaLogo } from "@/components/VoxonaLogo";
 import { VoxonaTextureWordmark } from "@/components/VoxonaTextureWordmark";
 
@@ -101,13 +101,14 @@ export default function HomePage() {
               id="hero-results-btn"
               className="inline-flex items-center justify-center gap-2 rounded-2xl border border-[var(--border-strong)] bg-[var(--surface)] px-5 py-3.5 text-sm font-medium text-[var(--ink)] hover:border-[var(--ink)] transition-colors"
             >
-              See results
+              <BarChart3 className="h-4 w-4" />
+              Dashboard
             </Link>
           </div>
         </section>
 
-        {/* Band 2: Scroll-triggered letter-rise steps + scroll-zoom CTA button */}
-        <section className="max-w-xl mx-auto px-4 pt-4 pb-24 sm:pb-32 space-y-12">
+        {/* Band 2: Scroll-triggered letter-rise steps */}
+        <section className="max-w-xl mx-auto px-4 pt-4 pb-20 sm:pb-28 space-y-10">
           <div className="space-y-2 text-center sm:text-left">
             <LetterRiseText
               as="h2"
@@ -166,19 +167,9 @@ export default function HomePage() {
             </div>
           </div>
 
-          <ScrollZoom minScale={0.82} className="space-y-3">
-            <Link
-              href="/generate"
-              id="welcome-start-btn"
-              className="w-full inline-flex items-center justify-center gap-2 rounded-2xl bg-[var(--ink)] px-6 py-4 text-base font-medium text-white hover:bg-[var(--accent)] transition-colors shadow-sm"
-            >
-              Generate free
-              <ArrowRight className="h-4 w-4" />
-            </Link>
-            <p className="text-center text-xs text-[var(--ink-soft)]">
-              AI voice lab for Sarvam AI
-            </p>
-          </ScrollZoom>
+          <p className="text-center text-sm sm:text-base font-medium text-[var(--ink-muted)] tracking-tight pt-2">
+            AI voice lab for Sarvam AI
+          </p>
         </section>
       </main>
     </div>

@@ -228,7 +228,7 @@ export default function RevealPage() {
                     id="reveal-dashboard-btn"
                     className="inline-flex items-center justify-center gap-2 rounded-xl border border-[var(--border-strong)] bg-[var(--surface)] px-5 py-3.5 text-sm font-medium text-[var(--ink)] hover:border-[var(--ink)] transition-colors"
                   >
-                    <BarChart3 className="h-4 w-4" /> See results
+                    <BarChart3 className="h-4 w-4" /> Dashboard
                   </Link>
                 </div>
               </div>
