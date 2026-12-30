@@ -30,6 +30,7 @@ import {
 } from "@/lib/api";
 import { METRIC_META, type DashboardResponse } from "@/lib/types";
 import { AudioPlayerCard } from "./AudioPlayerCard";
+import { DashboardShimmer } from "./DashboardShimmer";
 import { VoxonaLogo } from "./VoxonaLogo";
 import { VoxonaTextureWordmark } from "./VoxonaTextureWordmark";
 
@@ -122,11 +123,7 @@ export function DashboardView({ onGenerateFree }: DashboardViewProps) {
   }, []);
 
   if (loading) {
-    return (
-      <div className="max-w-4xl mx-auto px-4 py-16 text-center text-sm text-[var(--ink-muted)]">
-        Loading results…
-      </div>
-    );
+    return <DashboardShimmer />;
   }
 
   if (error || !data) {

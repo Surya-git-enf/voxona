@@ -5,6 +5,7 @@ import { ArrowRight, Check, Download, Globe2, Loader2, Lock, Trophy } from "luci
 import { AudioPlayerCard } from "@/components/AudioPlayerCard";
 import { RatingControls } from "@/components/RatingControls";
 import { VoiceMicButton } from "@/components/VoiceMicButton";
+import { WaveformOverlay } from "@/components/WaveformLoader";
 import {
   generateMultiLang,
   submitMultiLangRatings,
@@ -211,6 +212,11 @@ export function MultiLangPanel({
 
   return (
     <div className="space-y-5">
+      {busy && (
+        <WaveformOverlay
+          label={`Speaking in ${selectedLangs.length} languages…`}
+        />
+      )}
       <form
         onSubmit={handleRun}
         className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4 sm:p-5 space-y-5"

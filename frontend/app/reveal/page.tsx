@@ -16,6 +16,7 @@ import { AppHeader } from "@/components/AppHeader";
 import { AudioPlayerCard } from "@/components/AudioPlayerCard";
 import { SnowOverlay } from "@/components/SnowOverlay";
 import { SnowScratchReveal } from "@/components/SnowScratchReveal";
+import { WaveformLoader } from "@/components/WaveformLoader";
 import { resolveDownloadUrl } from "@/lib/api";
 import { loadActiveReveal, type ActiveRevealSession } from "@/lib/session";
 
@@ -73,8 +74,8 @@ export default function RevealPage() {
 
       <main className="flex-1">
         {!hydrated ? (
-          <div className="max-w-xl mx-auto px-4 py-16 text-center text-sm text-[var(--ink-muted)]">
-            Loading reveal…
+          <div className="max-w-xl mx-auto px-4 py-20 flex items-center justify-center">
+            <WaveformLoader size="md" label="Loading reveal…" />
           </div>
         ) : !data ? (
           <section className="max-w-md mx-auto px-4 py-16 text-center space-y-4">

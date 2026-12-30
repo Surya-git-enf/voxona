@@ -154,17 +154,77 @@ body {
   transform: translate3d(0, 0, 0);
 }
 
+/* 9-bar black flowing audio waveform loader (transparent background, opacity: 1) */
+.vox-wave {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--wave-gap, 5px);
+  height: var(--wave-height, 56px);
+  background: transparent;
+}
+
+.vox-bar {
+  width: var(--wave-bar-w, 6px);
+  height: var(--wave-min-h, 14px);
+  border-radius: 9999px;
+  background-color: #000000;
+  opacity: 1;
+  transform-origin: center;
+  animation: voxWave 1.2s ease-in-out infinite;
+  animation-delay: calc(-1.2s + var(--i, 0) * 80ms);
+  will-change: height;
+}
+
+@keyframes voxWave {
+  0%,
+  100% {
+    height: var(--wave-min-h, 14px);
+  }
+  50% {
+    height: var(--wave-max-h, 52px);
+  }
+}
+
+/* Editorial shimmer skeleton sweep for Dashboard loading */
+@keyframes voxShimmer {
+  0% {
+    background-position: 200% 0;
+  }
+  100% {
+    background-position: -200% 0;
+  }
+}
+
+.vox-shimmer {
+  background-color: var(--surface-muted);
+  background-image: linear-gradient(
+    90deg,
+    #efeae0 20%,
+    #faf8f4 45%,
+    #faf8f4 55%,
+    #efeae0 80%
+  );
+  background-size: 200% 100%;
+  animation: voxShimmer 1.5s ease-in-out infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .animate-fade-in,
   .hero-blur-zoom,
   .hero-blur-zoom-delay,
   .voxona-pill-rise,
-  .letter-rise-char {
+  .letter-rise-char,
+  .vox-bar,
+  .vox-shimmer {
     animation: none;
     transition: none;
     filter: none;
     transform: none;
     opacity: 1;
+  }
+  .vox-bar {
+    height: calc((var(--wave-min-h, 14px) + var(--wave-max-h, 52px)) / 2);
   }
   .snow-flake {
     display: none;

@@ -19,6 +19,7 @@ import {
 import { AppHeader } from "@/components/AppHeader";
 import { MultiLangPanel } from "@/components/MultiLangPanel";
 import { VoiceMicButton } from "@/components/VoiceMicButton";
+import { WaveformLoader, WaveformOverlay } from "@/components/WaveformLoader";
 import {
   fetchLanguages,
   fetchNextBenchmark,
@@ -97,6 +98,15 @@ export default function GeneratePage() {
   const [customText, setCustomText] = useState("");
   const [busy, setBusy] = useState(false);
   const [openingNext, setOpeningNext] = useState(false);
+  const [tabSwitching, setTabSwitching] = useState(false);
+  const tabSwitchTimerRef = useRef<number | null>(null);
+  useEffect(() => {
+    return () => {
+      if (tabSwitchTimerRef.current) {
+        window.clearTimeout(tabSwitchTimerRef.current);
+      }
+    };
+  }, []);
   const [scriptBusy, setScriptBusy] = useState<"generate" | "refine" | "translate" | null>(null);
   const [scriptModelLabel, setScriptModelLabel] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -395,6 +405,11 @@ export default function GeneratePage() {
   return (
     <div className="min-h-screen flex flex-col">
       <AppHeader />
+      {busy && (
+        <WaveformOverlay
+          label={openingNext ? "Opening comparison…" : "Generating Voice A & B…"}
+        />
+      )}
 
       <main className="flex-1">
         <div className="max-w-2xl mx-auto px-4 py-7 sm:py-10 space-y-6 animate-fade-in">
@@ -452,8 +467,17 @@ export default function GeneratePage() {
                     id={`mode-tab-${tab.id}`}
                     aria-selected={active}
                     onClick={() => {
+                      if (tab.id === mode) return;
                       setMode(tab.id);
                       setError(null);
+                      setTabSwitching(true);
+                      if (tabSwitchTimerRef.current) {
+                        window.clearTimeout(tabSwitchTimerRef.current);
+                      }
+                      tabSwitchTimerRef.current = window.setTimeout(() => {
+                        setTabSwitching(false);
+                        tabSwitchTimerRef.current = null;
+                      }, 380);
                     }}
                     className={[
                       "inline-flex items-center justify-center gap-1.5 rounded-lg py-2 px-2 text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap",
@@ -470,7 +494,11 @@ export default function GeneratePage() {
             </div>
           </div>
 
-          {mode === "multilang" ? (
+          {tabSwitching ? (
+            <div className="py-16 flex items-center justify-center">
+              <WaveformLoader size="md" />
+            </div>
+          ) : mode === "multilang" ? (
             <MultiLangPanel
               testerId={testerId}
               languages={languages}

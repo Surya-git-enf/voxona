@@ -7,6 +7,7 @@ import { ArrowRight, Check, Loader2, Lock, Sparkles } from "lucide-react";
 import { AppHeader } from "@/components/AppHeader";
 import { AudioPlayerCard } from "@/components/AudioPlayerCard";
 import { RatingControls } from "@/components/RatingControls";
+import { WaveformLoader, WaveformOverlay } from "@/components/WaveformLoader";
 import { submitEvaluation } from "@/lib/api";
 import {
   clearActivePair,
@@ -160,9 +161,14 @@ export default function EvaluatePage() {
       <AppHeader />
 
       <main className="flex-1">
+        {busy && (
+          <WaveformOverlay
+            label={openingReveal ? "Opening results…" : "Saving your rating…"}
+          />
+        )}
         {!hydrated ? (
-          <div className="max-w-xl mx-auto px-4 py-16 text-center text-sm text-[var(--ink-muted)]">
-            Loading comparison…
+          <div className="max-w-xl mx-auto px-4 py-20 flex items-center justify-center">
+            <WaveformLoader size="md" label="Loading comparison…" />
           </div>
         ) : !session ? (
           <section className="max-w-md mx-auto px-4 py-16 text-center space-y-4">
